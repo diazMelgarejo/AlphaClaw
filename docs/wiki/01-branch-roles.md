@@ -83,8 +83,7 @@ Ask these questions in order:
 | `LaunchAgent plist writer in bin/alphaclaw.js` | pr-4-macos only | macOS-specific |
 | `CI matrix macos-latest` | pr-4-macos only | macOS-specific |
 | `.npmrc scope @diazmelgarejo` | feature only | Fork branding |
-| `lib/mcp/alphaclaw-mcp.js` | feature only | Not for upstream |
-| `lib/agents/orchestrator.js` | feature only | Separate work, not for upstream |
+| `lib/mcp/`, `lib/agents/` | removed | Moved to Perpetua-Tools; must not come back |
 | `docs/wiki/**` | feature only | Fork-specific learning hub |
 
 ### Workflow when adding new commits

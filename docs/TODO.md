@@ -17,58 +17,15 @@
 - [x] `scripts/fix-xcode-claude.sh` — clears stale sessions, registers mcpbridge, creates CodingAssistant config
 - [x] `scripts/setup-macos-sandbox.sh` — full ARM64 sandbox setup + smoke test runner
 - [x] `docs/xcode-claude-integration.md` — Xcode 26.3 BETA integration guide
-- [x] `lib/mcp/alphaclaw-mcp.js` — AlphaClaw MCP server (11 tools: status, config, providers, logs, env, build, test + 4 local-agent tools) — syntax ✓
-- [x] `lib/agents/local-agent-client.js` — Ollama (127.0.0.1:11435, GLM-5.1:cloud → qwen3.5-local:latest fallback) + LM Studio (192.168.254.101:1234) client — no external deps, syntax ✓
-- [x] `lib/agents/orchestrator.js` — Claude-as-planner / local-agent-as-worker pattern (code Q&A, patch proposals, dir review) — syntax ✓
+- [x] MCP server and local-agent client/orchestrator moved to Perpetua-Tools (`packages/alphaclaw-mcp`, `packages/local-agents`) and removed here → [gate 2](gate2-lib-mcp-deletion-steelman.md)
 - [x] `bin/alphaclaw.js` syntax check ✓
-- [x] `lib/mcp/alphaclaw-mcp.js` syntax check ✓
 
 ---
 
-## 🤖 LOCAL AGENT ORCHESTRATION (new)
+## 🤖 LOCAL AGENT ORCHESTRATION
 
-Ollama + LM Studio are wired as coding subagents. Claude = orchestrator/planner.
-
-### Architecture
-
-```
-Claude (main)                    Local Agents
-──────────────────               ────────────────────────────────
-Plans, reviews, applies    ←→    Reads files, proposes patches
-MCP: local_agent_*               Ollama  127.0.0.1:11435
-                                   models: GLM-5.1:cloud (primary)
-                                           qwen3.5-local:latest (fallback)
-                                 LM Studio  192.168.254.101:1234
-                                   model: whatever is loaded
-```
-
-### New MCP tools (available to Claude Code in Xcode/VS Code)
-
-```
-local_agent_health           — check Ollama + LM Studio reachability
-local_agent_list_models      — list all loaded models on both backends
-local_agent_ask_about_code   — delegate file reading + Q&A to local agent
-local_agent_propose_edit     — get a unified diff from local agent (Claude reviews before applying)
-```
-
-### Quick test (run on your Mac after `bash scripts/fix-xcode-claude.sh`)
-
-```bash
-# In Claude Code:
-# > Use local_agent_health to check which agents are running
-# > Use local_agent_ask_about_code on lib/platform.js: "Where does getBinPath return for darwin?"
-# > Use local_agent_propose_edit on bin/alphaclaw.js: "Add better error message when SETUP_PASSWORD is missing"
-```
-
-### Environment overrides (.env or shell)
-
-```bash
-OLLAMA_BASE_URL=http://127.0.0.1:11435         # default
-OLLAMA_MODELS=GLM-5.1:cloud,qwen3.5-local:latest  # comma-sep preference list
-OLLAMA_TIMEOUT_MS=30000
-LMSTUDIO_BASE_URL=http://192.168.254.101:1234  # default
-LMSTUDIO_TIMEOUT_MS=30000
-```
+Ollama and LM Studio as coding helpers, and the `local_agent_*` tools, now live in Perpetua-Tools:
+`packages/local-agents` and `packages/alphaclaw-mcp`. Settings and usage are documented there.
 
 ---
 
@@ -98,7 +55,8 @@ npm run test:coverage   # ✓ 594/594 — sequential runner avoids WAL contentio
 npm run test:watchdog   # ✓ 29/29 green
 
 # ── Step 6: Register AlphaClaw MCP server ─────────────────────────────────
-claude mcp add --transport stdio alphaclaw -- node lib/mcp/alphaclaw-mcp.js
+# (run this one in the Perpetua-Tools checkout)
+claude mcp add --transport stdio alphaclaw -- node packages/alphaclaw-mcp/src/index.ts
 claude mcp list   # should show: xcode, alphaclaw
 
 # ── Step 7: Smoke test ────────────────────────────────────────────────────
