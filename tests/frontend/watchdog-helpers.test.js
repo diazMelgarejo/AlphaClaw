@@ -2,6 +2,34 @@ const loadWatchdogHelpers = async () =>
   import("../../lib/public/js/components/watchdog-tab/helpers.js");
 
 describe("frontend/watchdog-helpers", () => {
+  it("classifies error and warning log lines", async () => {
+    const {
+      getWatchdogLogLineTone,
+      kWatchdogLogToneError,
+      kWatchdogLogToneWarning,
+    } = await loadWatchdogHelpers();
+
+    expect(getWatchdogLogLineTone("[error] gateway failed")).toBe(
+      kWatchdogLogToneError,
+    );
+    expect(getWatchdogLogLineTone("prefix [WARN] retrying")).toBe(
+      kWatchdogLogToneWarning,
+    );
+    expect(getWatchdogLogLineTone("[warning] migration deferred")).toBe(
+      kWatchdogLogToneWarning,
+    );
+    expect(getWatchdogLogLineTone("[info] gateway ready")).toBeNull();
+  });
+
+  it("gives error precedence when a log line contains both markers", async () => {
+    const { getWatchdogLogLineTone, kWatchdogLogToneError } =
+      await loadWatchdogHelpers();
+
+    expect(getWatchdogLogLineTone("[warn] escalated to [error]")).toBe(
+      kWatchdogLogToneError,
+    );
+  });
+
   it("formats a watchdog export with logs", async () => {
     const { formatWatchdogCopyAllText } = await loadWatchdogHelpers();
 
@@ -26,5 +54,40 @@ describe("frontend/watchdog-helpers", () => {
 
     expect(text).toContain("## Gateway Logs");
     expect(text).toContain("No logs yet.");
+  });
+
+  it("returns no safe-mode banner model when the gateway is not in safe mode", async () => {
+    const { buildSafeModeBannerModel } = await loadWatchdogHelpers();
+
+    expect(buildSafeModeBannerModel(null)).toBeNull();
+    expect(buildSafeModeBannerModel({})).toBeNull();
+    expect(buildSafeModeBannerModel({ safeMode: false })).toBeNull();
+  });
+
+  it("builds a safe-mode banner model listing suppressed channels", async () => {
+    const { buildSafeModeBannerModel } = await loadWatchdogHelpers();
+
+    const model = buildSafeModeBannerModel({
+      safeMode: true,
+      suppressedChannels: ["telegram", " discord ", "", null],
+    });
+
+    expect(model.title).toBe("Gateway is in safe mode");
+    expect(model.channels).toEqual(["telegram", "discord"]);
+    expect(model.body).toContain("Suppressed: telegram, discord");
+    expect(model.body).toContain("not delivering messages");
+  });
+
+  it("builds a safe-mode banner model without a channel list when none reported", async () => {
+    const { buildSafeModeBannerModel } = await loadWatchdogHelpers();
+
+    const model = buildSafeModeBannerModel({
+      safeMode: true,
+      suppressedChannels: "not-an-array",
+    });
+
+    expect(model.channels).toEqual([]);
+    expect(model.body).toContain("crash-loop breaker");
+    expect(model.body).not.toContain("Suppressed:");
   });
 });
