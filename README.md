@@ -221,7 +221,7 @@ AlphaClaw is a convenience wrapper — it intentionally trades some of OpenClaw'
 
 At each start AlphaClaw writes `alphaclaw-instance.json` to its data folder, with a random key inside. On macOS and Linux only its user can read the file; on Windows it is as private as the folder, like `.env`. Local tools use it with `GET /instance-proof` to check that they talk to this install before they send the setup password.
 
-One server manages a data folder: while it runs it holds an operating system lock on `alphaclaw.lock`, and a second `start` on that folder exits without changing anything. The system frees the lock however the server ends, so never delete the file by hand. The lock works on one host. Data folders on network shares, or shared between containers, are not guaranteed: give each server its own folder.
+One server manages a data folder: while it runs it holds an operating system lock on `alphaclaw.lock`, and a second `start` on that folder exits without changing anything. The system frees the lock however the server ends, so never delete the file by hand. A version from before this lock is not noticed, so stop it before the first start of a newer one. The lock works on one host. Data folders on network shares, or shared between containers, are not guaranteed: give each server its own folder.
 
 If you need OpenClaw's full security posture (manual pairing codes, no query-string tokens, no auto-approval), use OpenClaw directly without AlphaClaw.
 
