@@ -81,21 +81,21 @@ describe("startServerLifecycle", () => {
     ]);
   });
 
-  it("runs onboarded boot only after listening and logs the bound host", () => {
+  it("runs onboarded boot only after listening and logs the bound host", async () => {
     start();
     expect(isOnboarded).not.toHaveBeenCalled();
     expect(runOnboardedBootSequence).not.toHaveBeenCalled();
-    server.listen.mock.calls[0][2]();
+    await server.listen.mock.calls[0][2]();
     expect(runOnboardedBootSequence).toHaveBeenCalledOnce();
     expect(console.log).toHaveBeenCalledWith(
       "[alphaclaw] Express listening on 127.0.0.1:3000",
     );
   });
 
-  it("still waits for onboarding on a fresh install", () => {
+  it("still waits for onboarding on a fresh install", async () => {
     isOnboarded.mockReturnValue(false);
     start();
-    server.listen.mock.calls[0][2]();
+    await server.listen.mock.calls[0][2]();
     expect(runOnboardedBootSequence).not.toHaveBeenCalled();
     expect(console.log).toHaveBeenCalledWith(
       "[alphaclaw] Awaiting onboarding via Setup UI",

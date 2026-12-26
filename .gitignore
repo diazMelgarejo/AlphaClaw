@@ -2,6 +2,9 @@ node_modules/
 .DS_Store
 .env
 .env.local
+# Key and address of the running server (lib/server/instance-proof.js)
+alphaclaw-instance.json
+alphaclaw-instance.json.*.tmp
 .cursor/*
 !.cursor/commands/
 !.cursor/commands/**
