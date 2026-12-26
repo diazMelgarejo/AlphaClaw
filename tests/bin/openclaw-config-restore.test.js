@@ -1,7 +1,7 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { execSync } = require("child_process");
+const { execFileSync, execSync } = require("child_process");
 const {
   restoreMissingOpenclawConfigFromRemote,
 } = require("../../lib/cli/openclaw-config-restore");
@@ -126,5 +126,16 @@ describe("restoreMissingOpenclawConfigFromRemote", () => {
     expect(logs).toContain(
       "[alphaclaw] Restored missing openclaw.json from origin/main",
     );
+  });
+
+  it("restores from a branch whose name contains shell characters", () => {
+    const branch = "it's-$HOME-(x)&y;z";
+    const git = (cwd, ...args) => execFileSync("git", args, { cwd, stdio: "pipe" });
+    git(repos.sourceDir, "push", "origin", `main:refs/heads/${branch}`);
+    git(repos.openclawDir, "checkout", "-b", branch);
+    fs.rmSync(path.join(repos.openclawDir, "openclaw.json"), { force: true });
+
+    expect(restore()).toMatchObject({ restored: true, branch });
+    expect(readConfig(repos.openclawDir)).toEqual({ source: "remote-v1" });
   });
 });

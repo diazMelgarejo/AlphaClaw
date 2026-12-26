@@ -1,7 +1,12 @@
-const { execSync } = require("child_process");
+const { execFileSync, execSync, spawnSync } = require("child_process");
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
+const { toPosixPath } = require("../helpers/posix-paths");
+
+// "alphaclaw start" is refused on Windows, so tests that need it to run through
+// its Unix setup are skipped there. macOS and Linux still run them.
+const kIsWindows = process.platform === "win32";
 
 describe("bin/alphaclaw port check", () => {
   let tmpDir;
@@ -39,7 +44,7 @@ const path = require("path");
 const capturePath = process.env.ALPHACLAW_CAPTURE_ROOT_PATH;
 const realLoad = Module._load;
 Module._load = function patchedLoad(request, parent, isMain) {
-  if (String(request || "").endsWith(path.join("lib", "cli", "git-runtime"))) {
+  if (String(request || "").endsWith("/lib/cli/git-runtime")) {
     fs.writeFileSync(capturePath, process.env.ALPHACLAW_ROOT_DIR || "");
   }
   return realLoad.apply(this, arguments);
@@ -50,7 +55,7 @@ Module._load = function patchedLoad(request, parent, isMain) {
     const env = {
       ...process.env,
       ALPHACLAW_CAPTURE_ROOT_PATH: capturePath,
-      NODE_OPTIONS: `--require=${preloadPath}`,
+      NODE_OPTIONS: `--require="${toPosixPath(preloadPath)}"`,
     };
     delete env.ALPHACLAW_ROOT_DIR;
     execSync(`node "${binPath}" --root-dir "${tmpDir}" --version`, {
@@ -87,11 +92,69 @@ Module._load = function patchedLoad(request, parent, isMain) {
     expect(output).not.toContain("Node.js 22.22.3 is not supported");
   });
 
+  it("commits git-sync messages with shell characters unchanged", () => {
+    const git = (cwd, ...args) =>
+      execFileSync("git", args, { cwd, stdio: "pipe", encoding: "utf8" }).trim();
+    const remoteDir = path.join(tmpDir, "remote.git");
+    const openclawDir = path.join(tmpDir, ".openclaw");
+    fs.mkdirSync(openclawDir);
+    git(tmpDir, "init", "--bare", "-b", "main", remoteDir);
+    git(openclawDir, "init", "-b", "main");
+    git(openclawDir, "config", "commit.gpgsign", "false");
+    git(openclawDir, "remote", "add", "origin", remoteDir);
+    fs.writeFileSync(path.join(openclawDir, "notes.txt"), "hello\n");
+    const message = `it's "quoted" $(echo run) \`echo run\` %PATH% & more; done`;
+    const [realGitPath] = execFileSync(kIsWindows ? "where" : "which", ["git"], {
+      encoding: "utf8",
+    }).split(/\r?\n/);
+
+    const result = spawnSync(
+      process.execPath,
+      [binPath, "git-sync", "--message", message, "--file", "notes.txt"],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          HOME: tmpHome,
+          ALPHACLAW_ROOT_DIR: tmpDir,
+          ALPHACLAW_REAL_GIT: realGitPath,
+          GITHUB_TOKEN: "test-token",
+          GITHUB_WORKSPACE_REPO: "owner/repo",
+          // Send the GitHub address to the local repository, so nothing leaves
+          // this machine.
+          GIT_CONFIG_COUNT: "1",
+          GIT_CONFIG_KEY_0: `url.${toPosixPath(remoteDir)}.insteadOf`,
+          GIT_CONFIG_VALUE_0: "https://github.com/owner/repo.git",
+        },
+      },
+    );
+
+    expect(`${result.stdout}${result.stderr}`).toContain("Git sync complete");
+    expect(result.status).toBe(0);
+    expect(git(remoteDir, "log", "-1", "--format=%B", "main")).toBe(message);
+  });
+
+  it.runIf(kIsWindows)("refuses to start the server on Windows", () => {
+    const result = spawnSync(process.execPath, [binPath, "start"], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        PORT: "3001",
+        SETUP_PASSWORD: "test-password",
+        ALPHACLAW_ROOT_DIR: tmpDir,
+      },
+    });
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("runs on macOS and Linux only");
+    expect(result.stdout).not.toContain("Setup complete");
+  });
+
   it("exits with error if PORT env var is 18789", () => {
     let output = "";
     let status = 0;
     try {
-      execSync(`ALPHACLAW_ROOT_DIR="${tmpDir}" node "${binPath}" start`, {
+      execSync(`node "${binPath}" start`, {
         stdio: "pipe",
         encoding: "utf8",
         env: { ...process.env, PORT: "18789", ALPHACLAW_ROOT_DIR: tmpDir }
@@ -110,7 +173,7 @@ Module._load = function patchedLoad(request, parent, isMain) {
     let output = "";
     let status = 0;
     try {
-      execSync(`ALPHACLAW_ROOT_DIR="${tmpDir}" node "${binPath}" start --port 18789`, {
+      execSync(`node "${binPath}" start --port 18789`, {
         stdio: "pipe",
         encoding: "utf8",
         env: { ...process.env, PORT: "3000", ALPHACLAW_ROOT_DIR: tmpDir }
@@ -130,7 +193,7 @@ Module._load = function patchedLoad(request, parent, isMain) {
     let status = 0;
     try {
       // We expect it to fail on SETUP_PASSWORD missing, which is AFTER the port check
-      execSync(`ALPHACLAW_ROOT_DIR="${tmpDir}" node "${binPath}" start`, {
+      execSync(`node "${binPath}" start`, {
         stdio: "pipe",
         encoding: "utf8",
         env: { ...process.env, PORT: "3001", ALPHACLAW_ROOT_DIR: tmpDir, SETUP_PASSWORD: "" }
@@ -145,7 +208,7 @@ Module._load = function patchedLoad(request, parent, isMain) {
     expect(output).toContain("SETUP_PASSWORD is missing or empty");
   });
 
-  it("exports OPENCLAW_STATE_DIR during managed startup", () => {
+  it.skipIf(kIsWindows)("exports OPENCLAW_STATE_DIR during managed startup", () => {
     const preloadPath = path.join(tmpDir, "capture-openclaw-env.js");
     const capturePath = path.join(tmpDir, "captured-openclaw-env.json");
     fs.writeFileSync(
@@ -252,7 +315,7 @@ Module._load = function patchedLoad(request, parent, isMain) {
         ALPHACLAW_GIT_SHIM_PATH: path.join(tmpDir, "bin", "git"),
         ALPHACLAW_TEST_HOME: tmpHome,
         ALPHACLAW_CAPTURE_ENV_PATH: capturePath,
-        NODE_OPTIONS: `--require=${preloadPath}`,
+        NODE_OPTIONS: `--require="${toPosixPath(preloadPath)}"`,
       },
     });
 
@@ -268,7 +331,7 @@ Module._load = function patchedLoad(request, parent, isMain) {
 
   });
 
-  it("creates a gogcli compatibility symlink under the managed home", () => {
+  it.skipIf(kIsWindows)("creates a gogcli compatibility symlink under the managed home", () => {
     const preloadPath = path.join(tmpDir, "capture-openclaw-env.js");
     fs.writeFileSync(
       preloadPath,
@@ -360,7 +423,7 @@ Module._load = function patchedLoad(request, parent, isMain) {
         SETUP_PASSWORD: "test-password",
         ALPHACLAW_ROOT_DIR: tmpDir,
         ALPHACLAW_TEST_HOME: tmpHome,
-        NODE_OPTIONS: `--require=${preloadPath}`,
+        NODE_OPTIONS: `--require="${toPosixPath(preloadPath)}"`,
       },
     });
 
@@ -372,7 +435,7 @@ Module._load = function patchedLoad(request, parent, isMain) {
     );
   });
 
-  it("does not replace an existing gogcli config directory", () => {
+  it.skipIf(kIsWindows)("does not replace an existing gogcli config directory", () => {
     const preloadPath = path.join(tmpDir, "capture-openclaw-env.js");
     fs.writeFileSync(
       preloadPath,
@@ -468,7 +531,7 @@ Module._load = function patchedLoad(request, parent, isMain) {
         SETUP_PASSWORD: "test-password",
         ALPHACLAW_ROOT_DIR: tmpDir,
         ALPHACLAW_TEST_HOME: tmpHome,
-        NODE_OPTIONS: `--require=${preloadPath}`,
+        NODE_OPTIONS: `--require="${toPosixPath(preloadPath)}"`,
       },
     });
 
