@@ -477,11 +477,11 @@ source_repo: diazMelgarejo/AlphaClaw
 
 ## Action
 
-Use SCREAMING_SNAKE_CASE for constant names
+Use the `kName` format for constant names (for example `kUiTabs`)
 
 ## Evidence
 
-- Pattern in codeStyle.namingConventions.constants
+- Rule in AGENTS.md: keep constants in `kName` format
 
 ---
 id: alphaclaw-instinct-relative-imports

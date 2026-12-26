@@ -26,6 +26,11 @@ const kPackageInfo = {
   pkg: { name: "openclaw", version: "2026.9.6", bin: "openclaw.mjs" },
 };
 
+// These run the real OpenClaw Doctor. On Windows it takes minutes and runs into
+// the time limits, and AlphaClaw only calls it from "start", which Windows
+// refuses. macOS and Linux run these tests.
+const itWithRealDoctor = it.skipIf(process.platform === "win32");
+
 describe("server/openclaw-doctor-preflight", () => {
   it("validates persisted exec approvals policies before trusting SQLite", () => {
     expect(
@@ -129,7 +134,7 @@ describe("server/openclaw-doctor-preflight", () => {
       1,
       process.execPath,
       [
-        "/tmp/openclaw/openclaw.mjs",
+        path.normalize("/tmp/openclaw/openclaw.mjs"),
         "doctor",
         "--fix",
         "--non-interactive",
@@ -145,7 +150,7 @@ describe("server/openclaw-doctor-preflight", () => {
     expect(execFileSyncImpl).toHaveBeenNthCalledWith(
       2,
       process.execPath,
-      ["/tmp/openclaw/openclaw.mjs", "config", "validate", "--json"],
+      [path.normalize("/tmp/openclaw/openclaw.mjs"), "config", "validate", "--json"],
       expect.objectContaining({
         env: expect.objectContaining({
           OPENCLAW_CONFIG_PATH: configPath,
@@ -407,7 +412,7 @@ describe("server/openclaw-doctor-preflight", () => {
     ).toBe(false);
   });
 
-  it(
+  itWithRealDoctor(
     "migrates current-version legacy exec approvals into OpenClaw SQLite state",
     () => {
       const { configPath, stateDir } = createConfig({
@@ -431,6 +436,7 @@ describe("server/openclaw-doctor-preflight", () => {
         env: {
           ...process.env,
           HOME: stateDir,
+          USERPROFILE: stateDir,
           OPENCLAW_HOME: stateDir,
         },
       });
@@ -456,7 +462,7 @@ describe("server/openclaw-doctor-preflight", () => {
     180_000,
   );
 
-  it(
+  itWithRealDoctor(
     "uses supported Doctor migrations for legacy Codex routes and OAuth state",
     () => {
       const { configPath, stateDir } = createConfig({
@@ -503,6 +509,7 @@ describe("server/openclaw-doctor-preflight", () => {
         env: {
           ...process.env,
           HOME: stateDir,
+          USERPROFILE: stateDir,
           OPENCLAW_HOME: stateDir,
         },
       });
@@ -529,6 +536,7 @@ describe("server/openclaw-doctor-preflight", () => {
               PATH: process.env.PATH,
               TMPDIR: process.env.TMPDIR,
               HOME: stateDir,
+              USERPROFILE: stateDir,
               OPENCLAW_HOME: stateDir,
               OPENCLAW_CONFIG_PATH: configPath,
               OPENCLAW_STATE_DIR: stateDir,
@@ -579,7 +587,7 @@ describe("server/openclaw-doctor-preflight", () => {
     expect(JSON.parse(fs.readFileSync(configPath, "utf8"))).toEqual(original);
   });
 
-  it(
+  itWithRealDoctor(
     "migrates a versionless valid 2026.7.1 config and validates it with OpenClaw 2026.10.6",
     () => {
       const stateDir = fs.mkdtempSync(
@@ -611,6 +619,7 @@ describe("server/openclaw-doctor-preflight", () => {
         env: {
           ...process.env,
           HOME: stateDir,
+          USERPROFILE: stateDir,
           OPENCLAW_HOME: stateDir,
         },
       });
@@ -642,7 +651,7 @@ describe("server/openclaw-doctor-preflight", () => {
     180_000,
   );
 
-  it(
+  itWithRealDoctor(
     "migrates a valid 2026.7.1 config and validates it with OpenClaw 2026.10.6",
     () => {
       const stateDir = fs.mkdtempSync(
@@ -666,6 +675,7 @@ describe("server/openclaw-doctor-preflight", () => {
         env: {
           ...process.env,
           HOME: stateDir,
+          USERPROFILE: stateDir,
           OPENCLAW_HOME: stateDir,
         },
       });
@@ -713,6 +723,7 @@ describe("server/openclaw-doctor-preflight", () => {
             env: {
               ...process.env,
               HOME: stateDir,
+              USERPROFILE: stateDir,
               OPENCLAW_HOME: stateDir,
               OPENCLAW_CONFIG_PATH: configPath,
               OPENCLAW_STATE_DIR: stateDir,
