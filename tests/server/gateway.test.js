@@ -10,6 +10,7 @@ const {
 const {
   kDefaultOpenclawCompileCacheDir,
 } = require("../../lib/server/openclaw-runtime-env");
+const { toPosixPath } = require("../helpers/posix-paths");
 
 const kLegacyControlUiSkillPath = path.join(OPENCLAW_DIR, "skills", "control-ui", "SKILL.md");
 const kAlphaclawConfigPath = path.join(OPENCLAW_DIR, "alphaclaw.json");
@@ -17,6 +18,7 @@ const kAlphaclawConfigPath = path.join(OPENCLAW_DIR, "alphaclaw.json");
 const modulePath = require.resolve("../../lib/server/gateway");
 const originalSpawn = childProcess.spawn;
 const originalExecSync = childProcess.execSync;
+const originalExecFileSync = childProcess.execFileSync;
 const originalExistsSync = fs.existsSync;
 const originalMkdirSync = fs.mkdirSync;
 const originalReaddirSync = fs.readdirSync;
@@ -75,6 +77,7 @@ describe("server/gateway restart behavior", () => {
   afterEach(() => {
     childProcess.spawn = originalSpawn;
     childProcess.execSync = originalExecSync;
+    childProcess.execFileSync = originalExecFileSync;
     fs.existsSync = originalExistsSync;
     fs.mkdirSync = originalMkdirSync;
     fs.readdirSync = originalReaddirSync;
@@ -267,9 +270,9 @@ describe("server/gateway restart behavior", () => {
       })
       .mockReturnValueOnce("{}");
     childProcess.execSync = execSyncMock;
-    fs.existsSync = vi.fn((targetPath) => targetPath === `${OPENCLAW_DIR}/openclaw.json`);
+    fs.existsSync = vi.fn((targetPath) => toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/openclaw.json`));
     fs.readFileSync = vi.fn((targetPath, ...args) => {
-      if (targetPath === `${OPENCLAW_DIR}/openclaw.json`) {
+      if (toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/openclaw.json`)) {
         return JSON.stringify({
           channels: {
             telegram: { enabled: true },
@@ -280,10 +283,10 @@ describe("server/gateway restart behavior", () => {
     });
     let stagePresent = true;
     fs.readdirSync = vi.fn((targetPath) => {
-      if (String(targetPath).endsWith("/dist/extensions")) {
+      if (toPosixPath(String(targetPath)).endsWith("/dist/extensions")) {
         return [{ name: "telegram", isDirectory: () => true }];
       }
-      if (String(targetPath).endsWith("/dist/extensions/telegram")) {
+      if (toPosixPath(String(targetPath)).endsWith("/dist/extensions/telegram")) {
         return [
           ...(stagePresent
             ? [{ name: ".openclaw-install-stage", isDirectory: () => true }]
@@ -313,7 +316,9 @@ describe("server/gateway restart behavior", () => {
       encoding: "utf8",
     });
     expect(fs.rmSync).toHaveBeenCalledWith(
-      expect.stringContaining("/telegram/.openclaw-install-stage"),
+      expect.stringContaining(
+        path.normalize("/telegram/.openclaw-install-stage"),
+      ),
       expect.objectContaining({ recursive: true, force: true }),
     );
   });
@@ -443,7 +448,7 @@ describe("server/gateway restart behavior", () => {
   });
 
   it("does not treat auth-only openclaw config as onboarded", () => {
-    fs.existsSync = vi.fn((targetPath) => targetPath === `${OPENCLAW_DIR}/openclaw.json`);
+    fs.existsSync = vi.fn((targetPath) => toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/openclaw.json`));
     delete require.cache[modulePath];
     const gateway = require(modulePath);
     fs.readFileSync = vi.fn(() =>
@@ -471,7 +476,7 @@ describe("server/gateway restart behavior", () => {
   });
 
   it("does not backfill onboarding marker from config with primary model", () => {
-    fs.existsSync = vi.fn((targetPath) => targetPath === `${OPENCLAW_DIR}/openclaw.json`);
+    fs.existsSync = vi.fn((targetPath) => toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/openclaw.json`));
     fs.mkdirSync = vi.fn();
     fs.writeFileSync = vi.fn();
     delete require.cache[modulePath];
@@ -495,7 +500,7 @@ describe("server/gateway restart behavior", () => {
 
   it("does not treat nested openclaw config as onboarded", () => {
     fs.existsSync = vi.fn(
-      (targetPath) => targetPath === `${OPENCLAW_DIR}/.openclaw/openclaw.json`,
+      (targetPath) => toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/.openclaw/openclaw.json`),
     );
     fs.mkdirSync = vi.fn();
     fs.writeFileSync = vi.fn();
@@ -522,13 +527,13 @@ describe("server/gateway restart behavior", () => {
     fs.existsSync = vi.fn(
       (targetPath) =>
         targetPath === kOnboardingMarkerPath ||
-        targetPath === `${OPENCLAW_DIR}/openclaw.json`,
+        toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/openclaw.json`),
     );
     fs.readFileSync = vi.fn((targetPath) => {
       if (targetPath === kOnboardingMarkerPath) {
         return JSON.stringify({ onboarded: true, readOnly: true });
       }
-      if (targetPath === `${OPENCLAW_DIR}/openclaw.json`) {
+      if (toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/openclaw.json`)) {
         return JSON.stringify({ gateway: {} });
       }
       return originalReadFileSync(targetPath, "utf8");
@@ -547,22 +552,68 @@ describe("server/gateway restart behavior", () => {
     fs.existsSync = vi.fn(
       (targetPath) =>
         targetPath === kOnboardingMarkerPath ||
-        targetPath === `${OPENCLAW_DIR}/openclaw.json`,
+        toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/openclaw.json`),
     );
     fs.readFileSync = vi.fn((targetPath) => {
       if (targetPath === kOnboardingMarkerPath) {
         return JSON.stringify({ onboarded: true, readOnly: true });
       }
-      if (targetPath === `${OPENCLAW_DIR}/openclaw.json`) {
+      if (toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/openclaw.json`)) {
         return JSON.stringify({ channels: { telegram: { enabled: false } } });
       }
       return originalReadFileSync(targetPath, "utf8");
     });
+    const execFileSyncMock = vi.fn();
+    childProcess.execFileSync = execFileSyncMock;
     delete require.cache[modulePath];
     const gateway = require(modulePath);
 
     gateway.syncChannelConfig([{ key: "TELEGRAM_BOT_TOKEN", value: "telegram-token" }]);
     expect(execSyncMock).not.toHaveBeenCalled();
+    expect(execFileSyncMock).not.toHaveBeenCalled();
+  });
+
+  it("passes channel tokens as plain arguments, never through a shell", () => {
+    const execSyncMock = vi.fn();
+    const execFileSyncMock = vi.fn();
+    childProcess.execSync = execSyncMock;
+    childProcess.execFileSync = execFileSyncMock;
+    delete require.cache[modulePath];
+    const gateway = require(modulePath);
+    fs.existsSync = vi.fn(() => false);
+    fs.writeFileSync = vi.fn();
+    fs.readFileSync = vi.fn(() => JSON.stringify({ channels: {} }));
+    const botToken = 'bot$(echo run)`echo run`"; echo run';
+    const appToken = "app'%PATH%&echo run";
+
+    gateway.syncChannelConfig(
+      [
+        { key: "TELEGRAM_BOT_TOKEN", value: botToken },
+        { key: "SLACK_BOT_TOKEN", value: botToken },
+        { key: "SLACK_APP_TOKEN", value: appToken },
+      ],
+      "add",
+    );
+
+    expect(execSyncMock).not.toHaveBeenCalled();
+    expect(execFileSyncMock.mock.calls.map(([file, args]) => [file, args])).toEqual(
+      expect.arrayContaining([
+        ["openclaw", ["channels", "add", "--channel", "telegram", "--token", botToken]],
+        [
+          "openclaw",
+          [
+            "channels",
+            "add",
+            "--channel",
+            "slack",
+            "--bot-token",
+            botToken,
+            "--app-token",
+            appToken,
+          ],
+        ],
+      ]),
+    );
   });
 
   it("adds the setup origin to gateway control UI config", () => {
@@ -571,14 +622,14 @@ describe("server/gateway restart behavior", () => {
     };
     fs.existsSync = vi.fn((targetPath) => targetPath === kOnboardingMarkerPath);
     fs.writeFileSync = vi.fn((targetPath, contents) => {
-      if (targetPath === `${OPENCLAW_DIR}/openclaw.json`) {
+      if (toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/openclaw.json`)) {
         currentConfig = JSON.parse(contents);
       }
     });
     delete require.cache[modulePath];
     const gateway = require(modulePath);
     fs.readFileSync = vi.fn((targetPath) => {
-      if (targetPath === `${OPENCLAW_DIR}/openclaw.json`) {
+      if (toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/openclaw.json`)) {
         return JSON.stringify(currentConfig);
       }
       return "{}";
@@ -609,14 +660,14 @@ describe("server/gateway restart behavior", () => {
     };
     fs.existsSync = vi.fn((targetPath) => targetPath === kOnboardingMarkerPath);
     fs.writeFileSync = vi.fn((targetPath, contents) => {
-      if (targetPath === `${OPENCLAW_DIR}/openclaw.json`) {
+      if (toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/openclaw.json`)) {
         currentConfig = JSON.parse(contents);
       }
     });
     delete require.cache[modulePath];
     const gateway = require(modulePath);
     fs.readFileSync = vi.fn((targetPath) => {
-      if (targetPath === `${OPENCLAW_DIR}/openclaw.json`) {
+      if (toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/openclaw.json`)) {
         return JSON.stringify(currentConfig);
       }
       return "{}";
@@ -656,14 +707,14 @@ describe("server/gateway restart behavior", () => {
     };
     fs.existsSync = vi.fn((targetPath) => targetPath === kOnboardingMarkerPath);
     fs.writeFileSync = vi.fn((targetPath, contents) => {
-      if (targetPath === `${OPENCLAW_DIR}/openclaw.json`) {
+      if (toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/openclaw.json`)) {
         currentConfig = JSON.parse(contents);
       }
     });
     delete require.cache[modulePath];
     const gateway = require(modulePath);
     fs.readFileSync = vi.fn((targetPath) => {
-      if (targetPath === `${OPENCLAW_DIR}/openclaw.json`) {
+      if (toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/openclaw.json`)) {
         return JSON.stringify(currentConfig);
       }
       if (targetPath === kAlphaclawConfigPath) {
@@ -717,7 +768,7 @@ describe("server/gateway restart behavior", () => {
       let lastRawContents = null;
       fs.existsSync = vi.fn((targetPath) => targetPath === kOnboardingMarkerPath);
       fs.writeFileSync = vi.fn((targetPath, contents) => {
-        if (targetPath === `${OPENCLAW_DIR}/openclaw.json`) {
+        if (toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/openclaw.json`)) {
           lastRawContents = contents;
           currentConfig = JSON.parse(contents);
         }
@@ -725,7 +776,7 @@ describe("server/gateway restart behavior", () => {
       delete require.cache[modulePath];
       const gateway = require(modulePath);
       fs.readFileSync = vi.fn((targetPath) => {
-        if (targetPath === `${OPENCLAW_DIR}/openclaw.json`) {
+        if (toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/openclaw.json`)) {
           return JSON.stringify(currentConfig);
         }
         return "{}";
@@ -1085,16 +1136,16 @@ describe("server/gateway restart behavior", () => {
 
   it("reports channel status per account while preserving provider summary", () => {
     fs.existsSync = vi.fn(
-      (targetPath) => targetPath !== `${OPENCLAW_DIR}/state/openclaw.sqlite`,
+      (targetPath) => toPosixPath(targetPath) !== toPosixPath(`${OPENCLAW_DIR}/state/openclaw.sqlite`),
     );
     fs.readdirSync = vi.fn((targetPath) => {
-      if (targetPath === `${OPENCLAW_DIR}/credentials`) {
+      if (toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/credentials`)) {
         return ["telegram-default-allowFrom.json", "telegram-alerts-allowFrom.json"];
       }
       return [];
     });
     fs.readFileSync = vi.fn((targetPath, ...args) => {
-      if (targetPath === `${OPENCLAW_DIR}/openclaw.json`) {
+      if (toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/openclaw.json`)) {
         return JSON.stringify({
           channels: {
             telegram: {
@@ -1107,10 +1158,10 @@ describe("server/gateway restart behavior", () => {
           },
         });
       }
-      if (targetPath === `${OPENCLAW_DIR}/credentials/telegram-default-allowFrom.json`) {
+      if (toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/credentials/telegram-default-allowFrom.json`)) {
         return JSON.stringify({ allowFrom: ["1001"] });
       }
-      if (targetPath === `${OPENCLAW_DIR}/credentials/telegram-alerts-allowFrom.json`) {
+      if (toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/credentials/telegram-alerts-allowFrom.json`)) {
         return JSON.stringify({ allowFrom: [] });
       }
       return originalReadFileSync(targetPath, ...args);
@@ -1132,16 +1183,16 @@ describe("server/gateway restart behavior", () => {
 
   it("treats legacy single-account telegram config as default account status", () => {
     fs.existsSync = vi.fn(
-      (targetPath) => targetPath !== `${OPENCLAW_DIR}/state/openclaw.sqlite`,
+      (targetPath) => toPosixPath(targetPath) !== toPosixPath(`${OPENCLAW_DIR}/state/openclaw.sqlite`),
     );
     fs.readdirSync = vi.fn((targetPath) => {
-      if (targetPath === `${OPENCLAW_DIR}/credentials`) {
+      if (toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/credentials`)) {
         return ["telegram-allowFrom.json"];
       }
       return [];
     });
     fs.readFileSync = vi.fn((targetPath, ...args) => {
-      if (targetPath === `${OPENCLAW_DIR}/openclaw.json`) {
+      if (toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/openclaw.json`)) {
         return JSON.stringify({
           channels: {
             telegram: {
@@ -1152,7 +1203,7 @@ describe("server/gateway restart behavior", () => {
           },
         });
       }
-      if (targetPath === `${OPENCLAW_DIR}/credentials/telegram-allowFrom.json`) {
+      if (toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/credentials/telegram-allowFrom.json`)) {
         return JSON.stringify({ allowFrom: ["1001", "1002"] });
       }
       return originalReadFileSync(targetPath, ...args);
@@ -1178,7 +1229,7 @@ describe("server/gateway restart behavior", () => {
     fs.existsSync = vi.fn(() => true);
     fs.readdirSync = vi.fn(() => []);
     fs.readFileSync = vi.fn((targetPath, ...args) => {
-      if (targetPath === `${OPENCLAW_DIR}/openclaw.json`) {
+      if (toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/openclaw.json`)) {
         return JSON.stringify({
           channels: {
             whatsapp: {
@@ -1193,7 +1244,7 @@ describe("server/gateway restart behavior", () => {
           },
         });
       }
-      if (targetPath === `${OPENCLAW_DIR}/credentials/whatsapp/default/creds.json`) {
+      if (toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/credentials/whatsapp/default/creds.json`)) {
         return "{}";
       }
       return originalReadFileSync(targetPath, ...args);
@@ -1226,7 +1277,7 @@ describe("server/gateway restart behavior", () => {
       fs.existsSync = vi.fn(() => true);
       fs.readdirSync = vi.fn(() => []);
       fs.readFileSync = vi.fn((targetPath, ...args) => {
-        if (targetPath === `${OPENCLAW_DIR}/openclaw.json`) {
+        if (toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/openclaw.json`)) {
           return JSON.stringify({
             channels: {
               whatsapp: {
@@ -1271,7 +1322,7 @@ describe("server/gateway restart behavior", () => {
       fs.existsSync = vi.fn(() => true);
       fs.readdirSync = vi.fn(() => []);
       fs.readFileSync = vi.fn((targetPath, ...args) => {
-        if (targetPath === `${OPENCLAW_DIR}/openclaw.json`) {
+        if (toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/openclaw.json`)) {
           return JSON.stringify({
             channels: {
               whatsapp: {
@@ -1320,7 +1371,7 @@ describe("server/gateway restart behavior", () => {
       fs.existsSync = vi.fn(() => true);
       fs.readdirSync = vi.fn(() => []);
       fs.readFileSync = vi.fn((targetPath, ...args) => {
-        if (targetPath === `${OPENCLAW_DIR}/openclaw.json`) {
+        if (toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/openclaw.json`)) {
           return JSON.stringify({
             channels: {
               whatsapp: {
@@ -1339,7 +1390,7 @@ describe("server/gateway restart behavior", () => {
             },
           });
         }
-        if (targetPath === `${OPENCLAW_DIR}/credentials/whatsapp/default/creds.json`) {
+        if (toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/credentials/whatsapp/default/creds.json`)) {
           return "{}";
         }
         return originalReadFileSync(targetPath, ...args);
@@ -1372,7 +1423,7 @@ describe("server/gateway restart behavior", () => {
       fs.existsSync = vi.fn(() => true);
       fs.readdirSync = vi.fn(() => []);
       fs.readFileSync = vi.fn((targetPath, ...args) => {
-        if (targetPath === `${OPENCLAW_DIR}/openclaw.json`) {
+        if (toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/openclaw.json`)) {
           return JSON.stringify({
             channels: {
               whatsapp: {
@@ -1388,7 +1439,7 @@ describe("server/gateway restart behavior", () => {
             },
           });
         }
-        if (targetPath === `${OPENCLAW_DIR}/credentials/whatsapp/default/creds.json`) {
+        if (toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/credentials/whatsapp/default/creds.json`)) {
           return "{}";
         }
         return originalReadFileSync(targetPath, ...args);
@@ -1421,7 +1472,7 @@ describe("server/gateway restart behavior", () => {
       fs.existsSync = vi.fn(() => true);
       fs.readdirSync = vi.fn(() => []);
       fs.readFileSync = vi.fn((targetPath, ...args) => {
-        if (targetPath === `${OPENCLAW_DIR}/openclaw.json`) {
+        if (toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/openclaw.json`)) {
           return JSON.stringify({
             channels: {
               whatsapp: {
@@ -1437,7 +1488,7 @@ describe("server/gateway restart behavior", () => {
             },
           });
         }
-        if (targetPath === `${OPENCLAW_DIR}/credentials/whatsapp/default/creds.json`) {
+        if (toPosixPath(targetPath) === toPosixPath(`${OPENCLAW_DIR}/credentials/whatsapp/default/creds.json`)) {
           return "{}";
         }
         return originalReadFileSync(targetPath, ...args);

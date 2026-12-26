@@ -2,12 +2,13 @@ const path = require("path");
 const {
   scanWorkspace,
 } = require("../../lib/server/onboarding/import/import-scanner");
+const { posixFs } = require("../helpers/posix-paths");
 
 const createMockFs = (files = {}, dirs = []) => {
   const fileMap = new Map(Object.entries(files));
   const dirSet = new Set(dirs);
 
-  return {
+  return posixFs({
     statSync: (p) => {
       const rel = p;
       if (fileMap.has(rel))
@@ -49,7 +50,7 @@ const createMockFs = (files = {}, dirs = []) => {
       }
       return entries;
     },
-  };
+  });
 };
 
 describe("import-scanner", () => {
@@ -338,7 +339,7 @@ describe("import-scanner", () => {
       ],
     );
     const result = scanWorkspace({ fs, baseDir: "/tmp/test" });
-    expect(result.skills.files).toContain("email/SKILL.md");
+    expect(result.skills.files).toContain(path.join("email", "SKILL.md"));
     expect(result.sourceLayout).toEqual({
       kind: "workspace-only",
       supported: true,
