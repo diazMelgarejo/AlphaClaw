@@ -1,12 +1,13 @@
 const path = require("path");
 
 const { createWatchdogNotifier } = require("../../lib/server/watchdog-notify");
+const { posixFs } = require("../helpers/posix-paths");
 
 const buildCredentialsFsMock = (entries = {}) => {
   const credentialsDir = "/tmp/openclaw/credentials";
   const files = new Map(
     Object.entries(entries).map(([fileName, allowFrom]) => [
-      path.join(credentialsDir, fileName),
+      `${credentialsDir}/${fileName}`,
       JSON.stringify({ allowFrom }),
     ]),
   );
@@ -78,7 +79,7 @@ describe("server/watchdog-notify", () => {
     });
     const { createSlackApi, clientsByToken } = buildSlackApiFactory();
     const notifier = createWatchdogNotifier({
-      fsImpl: fsMock,
+      fsImpl: posixFs(fsMock),
       openclawDir: "/tmp/openclaw",
       readEnvFile: () => [
         { key: "SLACK_BOT_TOKEN", value: "xoxb-default" },
@@ -134,7 +135,7 @@ describe("server/watchdog-notify", () => {
     });
     const { createSlackApi, clientsByToken } = buildSlackApiFactory();
     const notifier = createWatchdogNotifier({
-      fsImpl: fsMock,
+      fsImpl: posixFs(fsMock),
       openclawDir: "/tmp/openclaw",
       readEnvFile: () => [{ key: "SLACK_BOT_TOKEN", value: "xoxb-default" }],
       createSlackApi,

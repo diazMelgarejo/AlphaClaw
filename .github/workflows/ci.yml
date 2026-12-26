@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, pr-4-macos, feature/MacOS-post-install]
   pull_request:
-    branches: [main]
+    branches: [main, clean/macos-26]
 
 jobs:
   test:
@@ -16,6 +16,11 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
         node-version: [24.22.1, 26.12.1]
+        # The server does not run on Windows, but people develop there, so keep
+        # the tests passing on it with one Node version.
+        include:
+          - os: windows-latest
+            node-version: 24.22.1
 
     steps:
       - name: Checkout

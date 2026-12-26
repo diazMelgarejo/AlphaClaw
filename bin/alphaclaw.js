@@ -116,10 +116,10 @@ const installTarballBinary = ({
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "alphaclaw-bin-"));
   const tarballPath = path.join(tempDir, `${binaryName}.tar.gz`);
   try {
-    execSync(`curl -fsSL "${url}" -o ${quoteArg(tarballPath)}`, {
+    execFileSync("curl", ["-fsSL", url, "-o", tarballPath], {
       stdio: "inherit",
     });
-    execSync(`tar -xzf ${quoteArg(tarballPath)} -C ${quoteArg(tempDir)}`, {
+    execFileSync("tar", ["-xzf", tarballPath, "-C", tempDir], {
       stdio: "inherit",
     });
     const extractedBinaryPath = findFileRecursive(tempDir, binaryName);
@@ -241,6 +241,18 @@ Examples:
 }
 
 if (command === "start") {
+  // Starting sets up Unix parts: a home symlink, shell shims, cron and commands
+  // with Unix quoting. On Windows that would write to C:\usr\local\bin and pass
+  // those commands to cmd.exe, so stop before anything is created.
+  if (process.platform === "win32") {
+    console.error(
+      [
+        "[alphaclaw] Fatal: the AlphaClaw server runs on macOS and Linux only.",
+        "[alphaclaw] On Windows, run it inside WSL or Docker, or connect to a Mac or Linux host.",
+      ].join("\n"),
+    );
+    process.exit(1);
+  }
   try {
     assertSupportedNodeVersion();
   } catch (error) {
@@ -249,7 +261,6 @@ if (command === "start") {
   }
 }
 
-const quoteArg = (value) => `'${String(value || "").replace(/'/g, "'\"'\"'")}'`;
 const resolveGithubRepoPath = (value) =>
   String(value || "")
     .trim()
@@ -436,20 +447,21 @@ const runGitSync = () => {
     os.tmpdir(),
     `alphaclaw-git-askpass-${process.pid}.sh`,
   );
-  const runGit = (gitCommand, { withAuth = false } = {}) => {
-    const cmd = withAuth
-      ? `GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=${quoteArg(askPassPath)} ${quoteArg(realGitPath)} ${gitCommand}`
-      : `${quoteArg(realGitPath)} ${gitCommand}`;
-    return execSync(cmd, {
+  // Arguments go straight to git without a shell, so commit messages, branch
+  // names and file paths need no quoting.
+  const runGit = (gitArgs, { withAuth = false } = {}) =>
+    execFileSync(realGitPath, gitArgs, {
       cwd: openclawDir,
       stdio: "pipe",
       encoding: "utf8",
       env: {
         ...process.env,
         GITHUB_TOKEN: githubToken,
+        ...(withAuth
+          ? { GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: askPassPath }
+          : {}),
       },
     });
-  };
 
   try {
     fs.writeFileSync(
@@ -458,14 +470,14 @@ const runGitSync = () => {
       { mode: 0o700 },
     );
 
-    runGit(`remote set-url origin ${quoteArg(originUrl)}`);
-    runGit(`config user.name ${quoteArg("AlphaClaw Agent")}`);
-    runGit(`config user.email ${quoteArg("agent@alphaclaw.md")}`);
+    runGit(["remote", "set-url", "origin", originUrl]);
+    runGit(["config", "user.name", "AlphaClaw Agent"]);
+    runGit(["config", "user.email", "agent@alphaclaw.md"]);
     try {
-      runGit(`ls-remote --exit-code --heads origin ${quoteArg(branch)}`, {
+      runGit(["ls-remote", "--exit-code", "--heads", "origin", branch], {
         withAuth: true,
       });
-      runGit(`pull --rebase --autostash origin ${quoteArg(branch)}`, {
+      runGit(["pull", "--rebase", "--autostash", "origin", branch], {
         withAuth: true,
       });
     } catch {
@@ -474,24 +486,22 @@ const runGitSync = () => {
       );
     }
     if (normalizedFilePath) {
-      runGit(`add -A -- ${quoteArg(normalizedFilePath)}`);
+      runGit(["add", "-A", "--", normalizedFilePath]);
     } else {
-      runGit("add -A");
+      runGit(["add", "-A"]);
     }
     try {
-      runGit("diff --cached --quiet");
+      runGit(["diff", "--cached", "--quiet"]);
       console.log("[alphaclaw] No changes to commit");
       return 0;
     } catch {}
     if (normalizedFilePath) {
-      runGit(
-        `commit -m ${quoteArg(commitMessage)} -- ${quoteArg(normalizedFilePath)}`,
-      );
+      runGit(["commit", "-m", commitMessage, "--", normalizedFilePath]);
     } else {
-      runGit(`commit -m ${quoteArg(commitMessage)}`);
+      runGit(["commit", "-m", commitMessage]);
     }
-    runGit(`push origin ${quoteArg(branch)}`, { withAuth: true });
-    const hash = String(runGit("rev-parse --short HEAD")).trim();
+    runGit(["push", "origin", branch], { withAuth: true });
+    const hash = String(runGit(["rev-parse", "--short", "HEAD"])).trim();
     console.log(`[alphaclaw] Git sync complete (${hash})`);
     console.log(
       `[alphaclaw] Commit URL: https://github.com/${githubRepo}/commit/${hash}`,

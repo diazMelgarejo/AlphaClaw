@@ -1,3 +1,4 @@
+const path = require("path");
 const express = require("express");
 const request = require("supertest");
 
@@ -5,6 +6,7 @@ const {
   buildLiveStatusPayload,
   registerSystemRoutes,
 } = require("../../lib/server/routes/system");
+const { posixFs } = require("../helpers/posix-paths");
 
 const createSystemDeps = () => {
   const deps = {
@@ -130,6 +132,7 @@ const createApp = (deps) => {
   registerSystemRoutes({
     app,
     ...deps,
+    fs: posixFs(deps.fs),
   });
   return app;
 };
@@ -749,7 +752,9 @@ describe("server/routes/system", () => {
     );
     expect(deps.fs.writeFileSync).toHaveBeenCalledWith(
       "/etc/cron.d/openclaw-hourly-sync",
-      expect.stringContaining('*/15 * * * * root bash "/tmp/openclaw/.alphaclaw/hourly-git-sync.sh"'),
+      expect.stringContaining(
+        `*/15 * * * * root bash "${path.normalize("/tmp/openclaw/.alphaclaw/hourly-git-sync.sh")}"`,
+      ),
       expect.objectContaining({ mode: 0o644 }),
     );
     expect(res.body.ok).toBe(true);

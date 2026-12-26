@@ -3,6 +3,7 @@ const os = require("os");
 const path = require("path");
 const { DatabaseSync } = require("node:sqlite");
 const { createAgentsService } = require("../../lib/server/agents/service");
+const { posixFs, toPosixPath } = require("../helpers/posix-paths");
 
 const buildFsMock = ({ initialConfig = {}, fileContents = {} } = {}) => {
   let currentConfig = JSON.parse(JSON.stringify(initialConfig));
@@ -68,7 +69,7 @@ describe("server/agents/service", () => {
     const main = { identity: { name: "Claudia" }, model: { primary: "openai/gpt-5.6-sol", fallbacks: ["anthropic/claude-opus-4-6"] }, models: { "openai/gpt-5.6-sol": { alias: "Old" } }, modelPolicy: { allow: ["openai/gpt-5.6-sol"] } };
     const wolf = { model: "anthropic/claude-opus-4-6" };
     const fsMock = buildFsMock({ initialConfig: { agents: { defaults: { model: "anthropic/claude-opus-4-6" }, entries: { main, wolf }, list: [{ id: "main", model: "stale/legacy" }] } } });
-    const service = createAgentsService({ fs: fsMock, OPENCLAW_DIR: "/tmp/openclaw" });
+    const service = createAgentsService({ fs: posixFs(fsMock), OPENCLAW_DIR: "/tmp/openclaw" });
     expect(service.getAgent("main").model.primary).toBe("openai/gpt-5.6-sol");
     await service.updateAgent("main", { model: { primary: "openai/gpt-6.1-sol" } });
     const saved = fsMock.readConfig();
@@ -97,7 +98,7 @@ describe("server/agents/service", () => {
       },
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
     });
 
@@ -121,7 +122,7 @@ describe("server/agents/service", () => {
       },
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
     });
 
@@ -138,7 +139,7 @@ describe("server/agents/service", () => {
       },
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
     });
 
@@ -148,7 +149,9 @@ describe("server/agents/service", () => {
       workspaceFolder: "workspace-sales-custom",
     });
 
-    expect(agent.workspace).toBe("/tmp/openclaw/workspace-sales-custom");
+    expect(toPosixPath(agent.workspace)).toBe(
+      "/tmp/openclaw/workspace-sales-custom",
+    );
   });
 
   it("removes the agent model key when clearing an override", async () => {
@@ -168,7 +171,7 @@ describe("server/agents/service", () => {
       },
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
     });
 
@@ -195,7 +198,7 @@ describe("server/agents/service", () => {
       },
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
     });
 
@@ -229,7 +232,7 @@ describe("server/agents/service", () => {
       },
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
     });
 
@@ -269,7 +272,7 @@ describe("server/agents/service", () => {
       },
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
     });
 
@@ -341,7 +344,7 @@ describe("server/agents/service", () => {
       }),
     };
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
     });
 
@@ -368,7 +371,7 @@ describe("server/agents/service", () => {
       },
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
     });
 
@@ -396,7 +399,7 @@ describe("server/agents/service", () => {
       },
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
     });
 
@@ -424,7 +427,7 @@ describe("server/agents/service", () => {
       },
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
     });
 
@@ -446,7 +449,7 @@ describe("server/agents/service", () => {
       },
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
     });
 
@@ -478,7 +481,7 @@ describe("server/agents/service", () => {
       },
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
     });
 
@@ -563,7 +566,7 @@ describe("server/agents/service", () => {
       },
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
     });
 
@@ -621,7 +624,7 @@ describe("server/agents/service", () => {
       },
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
     });
 
@@ -727,7 +730,7 @@ describe("server/agents/service", () => {
       },
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
       readEnvFile: () => [{ key: "WHATSAPP_OWNER_NUMBER", value: "+15551234567" }],
     });
@@ -770,7 +773,7 @@ describe("server/agents/service", () => {
         },
       });
       const service = createAgentsService({
-        fs: fsMock,
+        fs: posixFs(fsMock),
         OPENCLAW_DIR: "/tmp/openclaw",
         readEnvFile: () => [{ key: "WHATSAPP_OWNER_NUMBER", value: "+15551234567" }],
       });
@@ -824,7 +827,7 @@ describe("server/agents/service", () => {
         },
       });
       const service = createAgentsService({
-        fs: fsMock,
+        fs: posixFs(fsMock),
         OPENCLAW_DIR: "/tmp/openclaw",
         readEnvFile: () => [{ key: "WHATSAPP_OWNER_NUMBER", value: "+15551234567" }],
       });
@@ -878,7 +881,7 @@ describe("server/agents/service", () => {
       },
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
       readEnvFile: () => [{ key: "WHATSAPP_OWNER_NUMBER", value: "+15551234567" }],
     });
@@ -915,7 +918,7 @@ describe("server/agents/service", () => {
       },
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
       readEnvFile: () => [{ key: "TELEGRAM_BOT_TOKEN", value: "123:abc" }],
     });
@@ -950,7 +953,7 @@ describe("server/agents/service", () => {
       },
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
     });
 
@@ -994,7 +997,7 @@ describe("server/agents/service", () => {
       },
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
     });
 
@@ -1021,7 +1024,7 @@ describe("server/agents/service", () => {
     const reloadEnv = vi.fn();
     const clawCmd = vi.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
       readEnvFile,
       writeEnvFile,
@@ -1108,7 +1111,7 @@ describe("server/agents/service", () => {
       return { ok: true, stdout: "", stderr: "" };
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
       readEnvFile: vi.fn(() => []),
       writeEnvFile: vi.fn(),
@@ -1180,7 +1183,7 @@ describe("server/agents/service", () => {
     const writeEnvFile = vi.fn();
     const clawCmd = vi.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
       readEnvFile: vi.fn(() => [
         { key: "TELEGRAM_BOT_TOKEN", value: "123:abc" },
@@ -1256,7 +1259,7 @@ describe("server/agents/service", () => {
     });
     const clawCmd = vi.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
       readEnvFile: vi.fn(() => [
         { key: "TELEGRAM_BOT_TOKEN", value: "123:abc" },
@@ -1305,7 +1308,7 @@ describe("server/agents/service", () => {
     });
     const clawCmd = vi.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
       readEnvFile: vi.fn(() => [
         { key: "TELEGRAM_BOT_TOKEN", value: "123:abc" },
@@ -1368,7 +1371,7 @@ describe("server/agents/service", () => {
       return { ok: true, stdout: "", stderr: "" };
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
       readEnvFile,
       writeEnvFile,
@@ -1415,7 +1418,7 @@ describe("server/agents/service", () => {
     const reloadEnv = vi.fn();
     const clawCmd = vi.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
       readEnvFile,
       writeEnvFile,
@@ -1498,7 +1501,7 @@ describe("server/agents/service", () => {
     const reloadEnv = vi.fn();
     const clawCmd = vi.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
       readEnvFile,
       writeEnvFile,
@@ -1566,7 +1569,7 @@ describe("server/agents/service", () => {
       },
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
       readEnvFile: vi.fn(() => []),
       writeEnvFile: vi.fn(),
@@ -1601,7 +1604,7 @@ describe("server/agents/service", () => {
         }),
     );
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
       readEnvFile: vi.fn(() => []),
       writeEnvFile: vi.fn(),
@@ -1654,7 +1657,7 @@ describe("server/agents/service", () => {
       return { ok: true, stdout: "", stderr: "" };
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
       readEnvFile: vi.fn(() => initialEnvVars),
       writeEnvFile,
@@ -1707,7 +1710,7 @@ describe("server/agents/service", () => {
       },
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
       readEnvFile: vi.fn(() => [
         { key: "DISCORD_BOT_TOKEN", value: "discord-token" },
@@ -1752,7 +1755,7 @@ describe("server/agents/service", () => {
     const writeEnvFile = vi.fn();
     const clawCmd = vi.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
       readEnvFile: vi.fn(() => [
         { key: "SLACK_BOT_TOKEN", value: "xoxb-bot-token" },
@@ -1837,7 +1840,7 @@ describe("server/agents/service", () => {
     const reloadEnv = vi.fn();
     const restartGateway = vi.fn(async () => {});
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/test/.openclaw",
       readEnvFile: vi.fn(() => []),
       writeEnvFile,
@@ -1902,7 +1905,7 @@ describe("server/agents/service", () => {
       },
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/test/.openclaw",
       readEnvFile: vi.fn(() => [{ key: "WHATSAPP_OWNER_NUMBER", value: "+15551234567" }]),
       writeEnvFile: vi.fn(),
@@ -1933,7 +1936,7 @@ describe("server/agents/service", () => {
     }));
     const restartGateway = vi.fn(async () => {});
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/test/.openclaw",
       readEnvFile: vi.fn(() => []),
       writeEnvFile: vi.fn(),
@@ -1967,7 +1970,7 @@ describe("server/agents/service", () => {
     }));
     const restartGateway = vi.fn(async () => {});
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/test/.openclaw",
       readEnvFile: vi.fn(() => []),
       writeEnvFile: vi.fn(),
@@ -1994,7 +1997,7 @@ describe("server/agents/service", () => {
       },
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/test/.openclaw",
     });
 
@@ -2015,7 +2018,7 @@ describe("server/agents/service", () => {
       initialConfig: {},
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/test/.openclaw",
     });
 
@@ -2034,7 +2037,7 @@ describe("server/agents/service", () => {
   it("rejects channel login for non-whatsapp providers", async () => {
     const fsMock = buildFsMock({ initialConfig: {} });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/test/.openclaw",
       readEnvFile: vi.fn(() => []),
       writeEnvFile: vi.fn(),
@@ -2086,7 +2089,7 @@ describe("server/agents/service", () => {
       },
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
     });
 
@@ -2174,7 +2177,7 @@ describe("server/agents/service", () => {
     const writeEnvFile = vi.fn();
     const reloadEnv = vi.fn();
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
       readEnvFile,
       writeEnvFile,
@@ -2231,7 +2234,7 @@ describe("server/agents/service", () => {
     const writeEnvFile = vi.fn();
     const reloadEnv = vi.fn();
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
       readEnvFile,
       writeEnvFile,
@@ -2283,7 +2286,7 @@ describe("server/agents/service", () => {
     const writeEnvFile = vi.fn();
     const reloadEnv = vi.fn();
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
       readEnvFile,
       writeEnvFile,
@@ -2329,7 +2332,7 @@ describe("server/agents/service", () => {
     const writeEnvFile = vi.fn();
     const reloadEnv = vi.fn();
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
       readEnvFile: vi.fn(() => []),
       writeEnvFile,
@@ -2365,7 +2368,7 @@ describe("server/agents/service", () => {
       },
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
       readEnvFile: vi.fn(() => [
         { key: "TELEGRAM_BOT_TOKEN", value: "token-123" },
@@ -2407,7 +2410,7 @@ describe("server/agents/service", () => {
       },
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
       readEnvFile: vi.fn(() => [
         { key: "SLACK_BOT_TOKEN", value: "xoxb-token-123" },
@@ -2457,7 +2460,7 @@ describe("server/agents/service", () => {
       },
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
       readEnvFile: vi.fn(() => [
         { key: "SLACK_BOT_TOKEN", value: "xoxb-token-123" },
@@ -2535,7 +2538,7 @@ describe("server/agents/service", () => {
       };
     });
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
       readEnvFile,
       writeEnvFile,
@@ -2601,7 +2604,7 @@ describe("server/agents/service", () => {
     const reloadEnv = vi.fn();
     const clawCmd = vi.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
       readEnvFile,
       writeEnvFile,
@@ -2665,7 +2668,7 @@ describe("server/agents/service", () => {
     const reloadEnv = vi.fn();
     const clawCmd = vi.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
       readEnvFile,
       writeEnvFile,
@@ -2746,7 +2749,7 @@ describe("server/agents/service", () => {
     });
     const restartGateway = vi.fn(async () => {});
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
       readEnvFile,
       writeEnvFile,
@@ -2837,7 +2840,7 @@ describe("server/agents/service", () => {
     const reloadEnv = vi.fn();
     const clawCmd = vi.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
       readEnvFile,
       writeEnvFile,
@@ -2901,7 +2904,7 @@ describe("server/agents/service", () => {
     const reloadEnv = vi.fn();
     const clawCmd = vi.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
       readEnvFile,
       writeEnvFile,
@@ -2961,7 +2964,7 @@ describe("server/agents/service", () => {
     const reloadEnv = vi.fn();
     const clawCmd = vi.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
       readEnvFile,
       writeEnvFile,
@@ -3011,7 +3014,7 @@ describe("server/agents/service", () => {
       { key: "TELEGRAM_BOT_TOKEN", value: "123:abc" },
     ]);
     const service = createAgentsService({
-      fs: fsMock,
+      fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
       readEnvFile,
       writeEnvFile: vi.fn(),
