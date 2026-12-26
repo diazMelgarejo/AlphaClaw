@@ -4,8 +4,8 @@ const fs = require("fs");
 const os = require("os");
 const { toPosixPath } = require("../helpers/posix-paths");
 
-// "alphaclaw start" is refused on Windows, so tests that need it to run through
-// its Unix setup are skipped there. macOS and Linux still run them.
+// "alphaclaw start" is refused on Windows, so tests that need it to run are
+// skipped there. macOS and Linux still run them.
 const kIsWindows = process.platform === "win32";
 
 describe("bin/alphaclaw port check", () => {
@@ -80,7 +80,7 @@ Module._load = function patchedLoad(request, parent, isMain) {
       execSync(`node --require="${preloadPath}" "${binPath}" git-sync`, {
         stdio: "pipe",
         encoding: "utf8",
-        env: { ...process.env, ALPHACLAW_ROOT_DIR: tmpDir },
+        env: { ...process.env, ALPHACLAW_ROOT_DIR: tmpDir, HOME: tmpHome, USERPROFILE: tmpHome },
       });
     } catch (error) {
       status = error.status;
@@ -116,6 +116,7 @@ Module._load = function patchedLoad(request, parent, isMain) {
         env: {
           ...process.env,
           HOME: tmpHome,
+          USERPROFILE: tmpHome,
           ALPHACLAW_ROOT_DIR: tmpDir,
           ALPHACLAW_REAL_GIT: realGitPath,
           GITHUB_TOKEN: "test-token",
@@ -141,23 +142,26 @@ Module._load = function patchedLoad(request, parent, isMain) {
         ...process.env,
         PORT: "3001",
         SETUP_PASSWORD: "test-password",
+        HOME: tmpHome,
+        USERPROFILE: tmpHome,
         ALPHACLAW_ROOT_DIR: tmpDir,
       },
     });
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("runs on macOS and Linux only");
-    expect(result.stdout).not.toContain("Setup complete");
+    expect(fs.readdirSync(tmpDir)).toEqual([]);
+    expect(fs.readdirSync(tmpHome)).toEqual([]);
   });
 
-  it("exits with error if PORT env var is 18789", () => {
+  it.skipIf(kIsWindows)("exits with error if PORT env var is 18789", () => {
     let output = "";
     let status = 0;
     try {
       execSync(`node "${binPath}" start`, {
         stdio: "pipe",
         encoding: "utf8",
-        env: { ...process.env, PORT: "18789", ALPHACLAW_ROOT_DIR: tmpDir }
+        env: { ...process.env, PORT: "18789", ALPHACLAW_ROOT_DIR: tmpDir, HOME: tmpHome, USERPROFILE: tmpHome }
       });
     } catch (e) {
       status = e.status;
@@ -169,14 +173,14 @@ Module._load = function patchedLoad(request, parent, isMain) {
     expect(output).toContain("reserved for the OpenClaw gateway");
   });
 
-  it("exits with error if --port flag is 18789", () => {
+  it.skipIf(kIsWindows)("exits with error if --port flag is 18789", () => {
     let output = "";
     let status = 0;
     try {
       execSync(`node "${binPath}" start --port 18789`, {
         stdio: "pipe",
         encoding: "utf8",
-        env: { ...process.env, PORT: "3000", ALPHACLAW_ROOT_DIR: tmpDir }
+        env: { ...process.env, PORT: "3000", ALPHACLAW_ROOT_DIR: tmpDir, HOME: tmpHome, USERPROFILE: tmpHome }
       });
     } catch (e) {
       status = e.status;
@@ -188,7 +192,7 @@ Module._load = function patchedLoad(request, parent, isMain) {
     expect(output).toContain("reserved for the OpenClaw gateway");
   });
 
-  it("does not exit if PORT is not 18789 (fails on SETUP_PASSWORD)", () => {
+  it.skipIf(kIsWindows)("does not exit if PORT is not 18789 (fails on SETUP_PASSWORD)", () => {
     let output = "";
     let status = 0;
     try {
@@ -196,7 +200,7 @@ Module._load = function patchedLoad(request, parent, isMain) {
       execSync(`node "${binPath}" start`, {
         stdio: "pipe",
         encoding: "utf8",
-        env: { ...process.env, PORT: "3001", ALPHACLAW_ROOT_DIR: tmpDir, SETUP_PASSWORD: "" }
+        env: { ...process.env, PORT: "3001", ALPHACLAW_ROOT_DIR: tmpDir, HOME: tmpHome, USERPROFILE: tmpHome, SETUP_PASSWORD: "" }
       });
     } catch (e) {
       status = e.status;

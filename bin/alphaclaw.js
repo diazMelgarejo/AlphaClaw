@@ -241,6 +241,18 @@ Examples:
 }
 
 if (command === "start") {
+  // Starting sets up Unix parts: a home symlink, shell shims, cron and commands
+  // with Unix quoting. On Windows that would write to C:\usr\local\bin and pass
+  // those commands to cmd.exe, so stop before anything is created.
+  if (process.platform === "win32") {
+    console.error(
+      [
+        "[alphaclaw] Fatal: the AlphaClaw server runs on macOS and Linux only.",
+        "[alphaclaw] On Windows, run it inside WSL or Docker, or connect to a Mac or Linux host.",
+      ].join("\n"),
+    );
+    process.exit(1);
+  }
   try {
     assertSupportedNodeVersion();
   } catch (error) {
@@ -678,19 +690,6 @@ if (!kSetupPassword) {
       "[alphaclaw] Examples:",
       "[alphaclaw] - Render: Dashboard -> Environment -> Add SETUP_PASSWORD",
       "[alphaclaw] - Railway: Project -> Variables -> Add SETUP_PASSWORD",
-    ].join("\n"),
-  );
-  process.exit(1);
-}
-
-// Everything below sets up Unix parts: shell shims, cron, "command -v". On
-// Windows it would write to C:\usr\local\bin and pass Unix-quoted commands to
-// cmd.exe, so stop before the first of those steps.
-if (process.platform === "win32") {
-  console.error(
-    [
-      "[alphaclaw] Fatal: the AlphaClaw server runs on macOS and Linux only.",
-      "[alphaclaw] On Windows, run it inside WSL or Docker, or connect to a Mac or Linux host.",
     ].join("\n"),
   );
   process.exit(1);
