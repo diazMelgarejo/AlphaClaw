@@ -51,6 +51,10 @@ const createBehaviorHarness = ({ repoRoot }) => {
   return { tempRoot, logPath, shimPath };
 };
 
+// The shim is a Unix shell script that Windows cannot start directly, and
+// AlphaClaw is not installed there. macOS and Linux run these tests.
+const itOnUnix = it.skipIf(process.platform === "win32");
+
 describe("server git shim scripts", () => {
   it("keeps install-time placeholders in the shim template", () => {
     const content = fs.readFileSync(kGitShimPath, "utf8");
@@ -59,7 +63,7 @@ describe("server git shim scripts", () => {
     expect(content).toContain('ASKPASS_PATH="@@ASKPASS_PATH@@"');
   });
 
-  it("passes auth through for git -C repo push commands", () => {
+  itOnUnix("passes auth through for git -C repo push commands", () => {
     const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "alphaclaw-git-root-"));
     const repoRoot = path.join(tempRoot, "repo");
     const outsideDir = path.join(tempRoot, "outside");
@@ -85,7 +89,7 @@ describe("server git shim scripts", () => {
     expect(log).toContain("ASKPASS_PASS=ghp_test_token");
   });
 
-  it("passes auth through for git -c key=value -C repo push commands", () => {
+  itOnUnix("passes auth through for git -c key=value -C repo push commands", () => {
     const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "alphaclaw-git-root-"));
     const repoRoot = path.join(tempRoot, "repo");
     const outsideDir = path.join(tempRoot, "outside");
@@ -112,7 +116,7 @@ describe("server git shim scripts", () => {
     expect(log).toContain("ASKPASS_PASS=ghp_test_token");
   });
 
-  it("loads GITHUB_TOKEN from repo .env when exec env is sanitized", () => {
+  itOnUnix("loads GITHUB_TOKEN from repo .env when exec env is sanitized", () => {
     const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "alphaclaw-git-root-"));
     const repoRoot = path.join(tempRoot, "repo");
     const outsideDir = path.join(tempRoot, "outside");
@@ -137,7 +141,7 @@ describe("server git shim scripts", () => {
     expect(log).toContain("ASKPASS_PASS=ghp_env_token");
   });
 
-  it("passes auth through when valued global options precede -C repo push commands", () => {
+  itOnUnix("passes auth through when valued global options precede -C repo push commands", () => {
     const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "alphaclaw-git-root-"));
     const repoRoot = path.join(tempRoot, "repo");
     const outsideDir = path.join(tempRoot, "outside");
@@ -169,7 +173,7 @@ describe("server git shim scripts", () => {
     expect(log).toContain("ASKPASS_PASS=ghp_test_token");
   });
 
-  it("enables auth when the cwd is a symlinked workspace inside the repo root", () => {
+  itOnUnix("enables auth when the cwd is a symlinked workspace inside the repo root", () => {
     const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "alphaclaw-git-root-"));
     const repoRoot = path.join(tempRoot, "repo");
     const workspaceDir = path.join(repoRoot, "workspace");
@@ -194,7 +198,7 @@ describe("server git shim scripts", () => {
     expect(log).toContain("ASKPASS_PASS=ghp_test_token");
   });
 
-  it("does not inject auth for git commands outside the managed repo root", () => {
+  itOnUnix("does not inject auth for git commands outside the managed repo root", () => {
     const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "alphaclaw-git-root-"));
     const repoRoot = path.join(tempRoot, "repo");
     const outsideDir = path.join(tempRoot, "outside");

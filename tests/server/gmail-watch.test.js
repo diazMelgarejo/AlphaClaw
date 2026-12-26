@@ -1,4 +1,5 @@
 const { createGmailWatchService } = require("../../lib/server/gmail-watch");
+const { posixFs } = require("../helpers/posix-paths");
 
 const createMemoryFs = (initialFiles = {}) => {
   const files = new Map(
@@ -41,7 +42,7 @@ describe("server/gmail-watch", () => {
       }),
     });
     const service = createGmailWatchService({
-      fs,
+      fs: posixFs(fs),
       constants: {
         GOG_STATE_PATH: statePath,
         GOG_CONFIG_DIR: configDir,
@@ -102,7 +103,7 @@ describe("server/gmail-watch", () => {
         "export default async function transform() {}",
     });
     const service = createGmailWatchService({
-      fs,
+      fs: posixFs(fs),
       constants: {
         GOG_STATE_PATH: statePath,
         GOG_CONFIG_DIR: configDir,
@@ -161,7 +162,7 @@ describe("server/gmail-watch", () => {
       }),
     });
     const service = createGmailWatchService({
-      fs,
+      fs: posixFs(fs),
       constants: {
         GOG_STATE_PATH: statePath,
         GOG_CONFIG_DIR: configDir,
@@ -228,7 +229,7 @@ describe("server/gmail-watch", () => {
       [transformPath]: customTransformSource,
     });
     const service = createGmailWatchService({
-      fs,
+      fs: posixFs(fs),
       constants: {
         GOG_STATE_PATH: statePath,
         GOG_CONFIG_DIR: configDir,

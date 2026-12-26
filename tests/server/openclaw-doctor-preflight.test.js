@@ -129,7 +129,7 @@ describe("server/openclaw-doctor-preflight", () => {
       1,
       process.execPath,
       [
-        "/tmp/openclaw/openclaw.mjs",
+        path.normalize("/tmp/openclaw/openclaw.mjs"),
         "doctor",
         "--fix",
         "--non-interactive",
@@ -145,7 +145,7 @@ describe("server/openclaw-doctor-preflight", () => {
     expect(execFileSyncImpl).toHaveBeenNthCalledWith(
       2,
       process.execPath,
-      ["/tmp/openclaw/openclaw.mjs", "config", "validate", "--json"],
+      [path.normalize("/tmp/openclaw/openclaw.mjs"), "config", "validate", "--json"],
       expect.objectContaining({
         env: expect.objectContaining({
           OPENCLAW_CONFIG_PATH: configPath,
@@ -431,6 +431,7 @@ describe("server/openclaw-doctor-preflight", () => {
         env: {
           ...process.env,
           HOME: stateDir,
+          USERPROFILE: stateDir,
           OPENCLAW_HOME: stateDir,
         },
       });
@@ -503,6 +504,7 @@ describe("server/openclaw-doctor-preflight", () => {
         env: {
           ...process.env,
           HOME: stateDir,
+          USERPROFILE: stateDir,
           OPENCLAW_HOME: stateDir,
         },
       });
@@ -529,6 +531,7 @@ describe("server/openclaw-doctor-preflight", () => {
               PATH: process.env.PATH,
               TMPDIR: process.env.TMPDIR,
               HOME: stateDir,
+              USERPROFILE: stateDir,
               OPENCLAW_HOME: stateDir,
               OPENCLAW_CONFIG_PATH: configPath,
               OPENCLAW_STATE_DIR: stateDir,
@@ -611,6 +614,7 @@ describe("server/openclaw-doctor-preflight", () => {
         env: {
           ...process.env,
           HOME: stateDir,
+          USERPROFILE: stateDir,
           OPENCLAW_HOME: stateDir,
         },
       });
@@ -666,6 +670,7 @@ describe("server/openclaw-doctor-preflight", () => {
         env: {
           ...process.env,
           HOME: stateDir,
+          USERPROFILE: stateDir,
           OPENCLAW_HOME: stateDir,
         },
       });
@@ -713,6 +718,7 @@ describe("server/openclaw-doctor-preflight", () => {
             env: {
               ...process.env,
               HOME: stateDir,
+              USERPROFILE: stateDir,
               OPENCLAW_HOME: stateDir,
               OPENCLAW_CONFIG_PATH: configPath,
               OPENCLAW_STATE_DIR: stateDir,
