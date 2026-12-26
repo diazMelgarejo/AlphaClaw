@@ -1,3 +1,4 @@
+const path = require("path");
 const {
   reconcileOpenclawChannelPlugins,
 } = require("../../lib/server/openclaw-channel-plugin-preflight");
@@ -55,7 +56,7 @@ describe("server/openclaw-channel-plugin-preflight", () => {
       2,
       process.execPath,
       [
-        "/tmp/openclaw/openclaw.mjs",
+        path.normalize("/tmp/openclaw/openclaw.mjs"),
         "plugins",
         "update",
         "slack",
