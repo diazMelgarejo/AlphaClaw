@@ -165,6 +165,30 @@ describe("server/instance-proof", () => {
     );
   });
 
+  it("leaves the data folder to one of two servers that start at the same moment", async () => {
+    const rootDir = path.join(dir, "data");
+    fs.mkdirSync(rootDir);
+    const claims = await Promise.all(
+      [1, 2].map(async () => {
+        const proof = createInstanceProof({ fs, rootDir });
+        const app = express();
+        proof.registerRoute(app);
+        const { server, port } = await listen(app);
+        return { port, other: await proof.claim(server.address(), { settleMs: 200 }) };
+      }),
+    );
+    const winner = claims.find(({ other }) => other === null);
+    const loser = claims.find(({ other }) => other !== null);
+    expect(loser.other).toEqual({ pid: process.pid, port: winner.port });
+  });
+
+  it("does not claim a data folder that a live server has", async () => {
+    const { port, file, record } = await startInstall();
+    const late = createInstanceProof({ fs, rootDir: path.join(dir, "data") });
+    expect(await late.claim({ address: kLoopback, port: 1 })).toEqual({ pid: process.pid, port });
+    expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual(record);
+  });
+
   it("starts without a record when the file cannot be written", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const proof = createInstanceProof({ fs, rootDir: path.join(dir, "missing") });
@@ -172,15 +196,22 @@ describe("server/instance-proof", () => {
     expect(error).toHaveBeenCalledOnce();
   });
 
-  it("is published only once the server listens", () => {
+  it("is published once the server listens, and before anything boots", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
-    const onListening = vi.fn();
+    const order = [];
     const server = { listen: vi.fn() };
     startServerLifecycle({
-      server, PORT: 3000, isOnboarded: () => false, runOnboardedBootSequence: vi.fn(), onListening,
+      server,
+      PORT: 3000,
+      isOnboarded: () => true,
+      runOnboardedBootSequence: () => order.push("boot"),
+      onListening: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        order.push("published");
+      },
     });
-    expect(onListening).not.toHaveBeenCalled();
-    server.listen.mock.calls[0][2]();
-    expect(onListening).toHaveBeenCalledOnce();
+    expect(order).toEqual([]);
+    await server.listen.mock.calls[0][2]();
+    expect(order).toEqual(["published", "boot"]);
   });
 });
