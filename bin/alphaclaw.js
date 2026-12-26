@@ -273,6 +273,12 @@ if (portFlag) {
   process.env.PORT = portFlag;
 }
 
+// Before anything below writes to the data folder: one server per folder. The short
+// commands run beside a live server, so only `start` takes the lock.
+if (command === "start") {
+  require("../lib/server/data-folder-lock").lockDataFolderOrExit(rootDir);
+}
+
 // ---------------------------------------------------------------------------
 // 2. Create directory structure
 // ---------------------------------------------------------------------------

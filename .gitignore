@@ -5,6 +5,8 @@ node_modules/
 # Key and address of the running server (lib/server/instance-proof.js)
 alphaclaw-instance.json
 alphaclaw-instance.json.*.tmp
+# One server per data folder (lib/server/data-folder-lock.js)
+alphaclaw.lock*
 .cursor/*
 !.cursor/commands/
 !.cursor/commands/**

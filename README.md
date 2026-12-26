@@ -219,7 +219,9 @@ AlphaClaw is a convenience wrapper — it intentionally trades some of OpenClaw'
 | **Query-string tokens** | Webhook URLs support `?token=<WEBHOOK_TOKEN>` for providers that don't support `Authorization` headers. Warnings are shown in the UI. | Tokens may appear in server logs and referrer headers. Use header auth when your provider supports it. |
 | **Gateway token**       | `OPENCLAW_GATEWAY_TOKEN` is auto-generated and injected into the environment so the proxy can authenticate with the gateway.          | The token lives in the `.env` file on the server — standard for managed deployments but worth noting.  |
 
-At each start AlphaClaw writes `alphaclaw-instance.json` to its data folder, with a random key inside. On macOS and Linux only its user can read the file; on Windows it is as private as the folder, like `.env`. Local tools use it with `GET /instance-proof` to check that they talk to this install before they send the setup password. AlphaClaw also uses it to refuse to start while another server still runs on the same data folder.
+At each start AlphaClaw writes `alphaclaw-instance.json` to its data folder, with a random key inside. On macOS and Linux only its user can read the file; on Windows it is as private as the folder, like `.env`. Local tools use it with `GET /instance-proof` to check that they talk to this install before they send the setup password.
+
+One server manages a data folder: while it runs it holds an operating system lock on `alphaclaw.lock`, and a second `start` on that folder exits without changing anything. The system frees the lock however the server ends, so never delete the file by hand. The lock works on one host. Data folders on network shares, or shared between containers, are not guaranteed: give each server its own folder.
 
 If you need OpenClaw's full security posture (manual pairing codes, no query-string tokens, no auto-approval), use OpenClaw directly without AlphaClaw.
 

@@ -6,13 +6,23 @@ const os = require("os");
 const path = require("path");
 const {
   createInstanceProof,
-  checkProof,
   kInstanceFile,
   kProofPath,
 } = require("../../lib/server/instance-proof");
 const { startServerLifecycle } = require("../../lib/server/init/server-lifecycle");
 
 const kLoopback = "127.0.0.1";
+
+/** What a client of the record does: ask with a new nonce, and compare with its own signature. */
+const checkProof = async ({ key, address, port }) => {
+  const nonce = crypto.randomBytes(32).toString("hex");
+  const response = await fetch(`http://${address}:${port}${kProofPath}?nonce=${nonce}`);
+  const signature = crypto
+    .createHmac("sha256", Buffer.from(key, "hex"))
+    .update(JSON.stringify(["alphaclaw-instance-v1", nonce, address, port]))
+    .digest("hex");
+  return (await response.json()).proof === signature;
+};
 
 describe("server/instance-proof", () => {
   let dir;
@@ -118,82 +128,21 @@ describe("server/instance-proof", () => {
     expect(text).not.toContain(record.key);
   });
 
-  it.each([
-    ["nonsense", (res) => res.end("ok")],
-    ["a proof of the wrong length", (res) => res.end('{"proof":"ab"}')],
-    ["too much", (res) => res.end("x".repeat(5000))],
-    ["nothing", () => {}],
-    ["half an answer", (res) => res.write("{", () => res.destroy())],
-  ])("treats %s as no proof", async (_name, answer) => {
-    const other = await listen((_req, res) => answer(res));
-    const record = { key: "a".repeat(64), address: kLoopback, port: other.port, timeoutMs: 300 };
-    expect(await checkProof(record)).toBe(false);
-  });
-
-  describe("findOtherServer", () => {
-    const newcomer = () => createInstanceProof({ fs, rootDir: path.join(dir, "data") });
-    const quick = { patienceMs: 100, intervalMs: 20 };
-
-    it("reports a live server on the same data folder", async () => {
-      const { port } = await startInstall();
-      expect(await newcomer().findOtherServer(quick)).toEqual({ pid: process.pid, port });
-    });
-
-    it("waits for a predecessor that is about to exit", async () => {
-      const { close } = await startInstall();
-      setTimeout(close, 80);
-      expect(await newcomer().findOtherServer({ patienceMs: 5000, intervalMs: 20 })).toBeNull();
-    });
-
-    it("ignores the record of a server that is gone, even if its port is used again", async () => {
-      const { port, close } = await startInstall();
-      await close();
-      expect(await newcomer().findOtherServer(quick)).toBeNull();
-      const other = http.createServer((_req, res) => res.end("other"));
-      await new Promise((resolve) => other.listen(port, kLoopback, resolve));
-      closers.push(() => new Promise((resolve) => other.close(resolve)));
-      expect(await newcomer().findOtherServer(quick)).toBeNull();
-    });
-
-    it.each([undefined, "", "not json", "null", '{"key":"short"}', `{"key":"${"a".repeat(64)}","port":99999999}`])(
-      "starts when the record is %j",
-      async (text) => {
-        fs.mkdirSync(path.join(dir, "data"));
-        if (text !== undefined) fs.writeFileSync(path.join(dir, "data", kInstanceFile), text);
-        expect(await newcomer().findOtherServer(quick)).toBeNull();
-      },
-    );
-  });
-
-  it("leaves the data folder to one of two servers that start at the same moment", async () => {
-    const rootDir = path.join(dir, "data");
-    fs.mkdirSync(rootDir);
-    const claims = await Promise.all(
-      [1, 2].map(async () => {
-        const proof = createInstanceProof({ fs, rootDir });
-        const app = express();
-        proof.registerRoute(app);
-        const { server, port } = await listen(app);
-        return { port, other: await proof.claim(server.address(), { settleMs: 200 }) };
-      }),
-    );
-    const winner = claims.find(({ other }) => other === null);
-    const loser = claims.find(({ other }) => other !== null);
-    expect(loser.other).toEqual({ pid: process.pid, port: winner.port });
-  });
-
-  it("does not claim a data folder that a live server has", async () => {
-    const { port, file, record } = await startInstall();
-    const late = createInstanceProof({ fs, rootDir: path.join(dir, "data") });
-    expect(await late.claim({ address: kLoopback, port: 1 })).toEqual({ pid: process.pid, port });
-    expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual(record);
-  });
-
   it("starts without a record when the file cannot be written", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const proof = createInstanceProof({ fs, rootDir: path.join(dir, "missing") });
     expect(() => proof.publish({ address: kLoopback, port: 1 })).not.toThrow();
     expect(error).toHaveBeenCalledOnce();
+  });
+
+  it("does not throw when its temporary file cannot be removed either", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const rootDir = path.join(dir, "data");
+    fs.mkdirSync(path.join(rootDir, `${kInstanceFile}.${process.pid}.tmp`), { recursive: true });
+    const proof = createInstanceProof({ fs, rootDir });
+    expect(() => proof.publish({ address: kLoopback, port: 1 })).not.toThrow();
+    expect(error).toHaveBeenCalledOnce();
+    expect(fs.existsSync(path.join(rootDir, kInstanceFile))).toBe(false);
   });
 
   it("is published once the server listens, and before anything boots", async () => {
