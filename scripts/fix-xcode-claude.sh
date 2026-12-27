@@ -242,23 +242,14 @@ else
     warn "After enabling, rerun this script"
 fi
 
-# Register alphaclaw MCP server
+# The alphaclaw MCP server lives in Perpetua-Tools; AlphaClaw no longer ships one.
 sep
-log "Step 6b: Registering alphaclaw MCP server"
-SCRIPT_DIR_TMP="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT_TMP="$(dirname "$SCRIPT_DIR_TMP")"
-ALPHACLAW_MCP="$PROJECT_ROOT_TMP/lib/mcp/alphaclaw-mcp.js"
-
-if [[ -f "$ALPHACLAW_MCP" ]]; then
-    if "$CLAUDE_BIN" mcp list 2>/dev/null | grep -q "^alphaclaw"; then
-        ok "'alphaclaw' MCP server already registered"
-    else
-        "$CLAUDE_BIN" mcp add --transport stdio alphaclaw -- node "$ALPHACLAW_MCP"
-        ok "Registered 'alphaclaw' MCP server ($ALPHACLAW_MCP)"
-    fi
-else
-    warn "lib/mcp/alphaclaw-mcp.js not found — skipping alphaclaw MCP registration"
+log "Step 6b: alphaclaw MCP server"
+if "$CLAUDE_BIN" mcp list 2>/dev/null | grep -q "lib/mcp/alphaclaw-mcp.js"; then
+    warn "'alphaclaw' is registered from this repo, where the server no longer exists"
+    warn "Remove it: claude mcp remove alphaclaw"
 fi
+ok "Register it from a Perpetua-Tools checkout: claude mcp add --transport stdio alphaclaw -- node packages/alphaclaw-mcp/src/index.ts"
 
 # ─── STEP 7: Xcode CodingAssistant config ────────────────────────────────
 sep

@@ -33,7 +33,7 @@ feature/MacOS-post-install               — fork-specific + MCP + docs + above
 **Rule:** Every commit in a narrower branch must also be present in every wider branch. Cherry-pick down (narrow → wide), merge up (pr-4-macos → feature). See [wiki/01](docs/wiki/01-branch-roles.md) § Subset-Superset for the decision tree.
 
 **Fork-specific (feature ONLY — never pr-4-macos or upstream PR):**
-`.npmrc` scope rename · `scripts/apply-openclaw-patches.js` label · `lib/mcp/` · `lib/agents/` · `scripts/fix-xcode-claude.sh` · `.mcp.json` · `docs/wiki/**`
+`.npmrc` scope rename · `scripts/apply-openclaw-patches.js` label · `scripts/fix-xcode-claude.sh` · `.mcp.json` · `docs/wiki/**`
 
 **Data flow:**
 

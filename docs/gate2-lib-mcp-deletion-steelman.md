@@ -1,6 +1,11 @@
 # Gate 2 — `lib/mcp` + `lib/agents` deletion: steelman + elegant migration
 
 > Date: 2026-05-31 · Branch: `feature/MacOS-post-install` · Status: planned, gated on authenticated smoke-test
+>
+> Update 2026-12-25: deletion prepared in a draft PR against `clean/macos-26`, which replaced
+> `feature/MacOS-post-install`. **The gate below is still open: do not merge until the live run passes.**
+> Differences from the plan below: `.mcp.json` is no longer tracked, so step 3 does not apply;
+> `scripts/fix-xcode-claude.sh` registered the old server and now points to Perpetua-Tools.
 
 ## What is being deleted
 
