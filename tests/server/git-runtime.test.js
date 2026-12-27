@@ -1,3 +1,4 @@
+const path = require("path");
 const {
   shouldSkipSystemCronInstall,
   resolveGitAskPassPath,
@@ -6,6 +7,8 @@ const {
   resolveRealGitPath,
   shouldRefreshHourlyGitSyncScript,
 } = require("../../lib/cli/git-runtime");
+
+const joinPathList = (...entries) => entries.join(path.delimiter);
 
 describe("cli/git runtime helpers", () => {
   it("honors the system cron install opt-out flag", () => {
@@ -27,7 +30,7 @@ describe("cli/git runtime helpers", () => {
         env: { TMPDIR: "/runtime/tmp" },
         tmpDir: "/fallback/tmp",
       }),
-    ).toBe("/runtime/tmp/alphaclaw-git-askpass.sh");
+    ).toBe(path.normalize("/runtime/tmp/alphaclaw-git-askpass.sh"));
     expect(
       resolveGitAskPassPath({
         env: { ALPHACLAW_GIT_ASKPASS_PATH: "/state/git-askpass" },
@@ -47,40 +50,40 @@ describe("cli/git runtime helpers", () => {
       prependGitShimDirToPath({
         env: {
           ALPHACLAW_GIT_SHIM_PATH: "/state/bin/git",
-          PATH: "/usr/bin:/bin",
+          PATH: joinPathList("/usr/bin", "/bin"),
         },
         shimPath: "/state/bin/git",
       }),
-    ).toBe("/state/bin:/usr/bin:/bin");
+    ).toBe(joinPathList("/state/bin", "/usr/bin", "/bin"));
 
     expect(
       prependGitShimDirToPath({
         env: {
           ALPHACLAW_GIT_SHIM_PATH: "/state/bin/git",
-          PATH: "/state/bin:/usr/bin:/bin",
+          PATH: joinPathList("/state/bin", "/usr/bin", "/bin"),
         },
         shimPath: "/state/bin/git",
       }),
-    ).toBe("/state/bin:/usr/bin:/bin");
+    ).toBe(joinPathList("/state/bin", "/usr/bin", "/bin"));
 
     expect(
       prependGitShimDirToPath({
         env: {
           ALPHACLAW_GIT_SHIM_PATH: "/state/bin/git",
-          PATH: "/usr/bin:/state/bin:/bin",
+          PATH: joinPathList("/usr/bin", "/state/bin", "/bin"),
         },
         shimPath: "/state/bin/git",
       }),
-    ).toBe("/state/bin:/usr/bin:/bin");
+    ).toBe(joinPathList("/state/bin", "/usr/bin", "/bin"));
 
     expect(
       prependGitShimDirToPath({
         env: {
-          PATH: "/usr/bin:/bin",
+          PATH: joinPathList("/usr/bin", "/bin"),
         },
         shimPath: "/usr/local/bin/git",
       }),
-    ).toBe("/usr/bin:/bin");
+    ).toBe(joinPathList("/usr/bin", "/bin"));
   });
 
   it("resolves a real git path while skipping the installed shim", () => {
@@ -90,14 +93,14 @@ describe("cli/git runtime helpers", () => {
       fsModule: {
         constants: { X_OK: 1 },
         accessSync(targetPath) {
-          if (targetPath !== "/bin/git") {
+          if (targetPath !== path.resolve("/bin/git")) {
             throw new Error("not executable");
           }
         },
       },
     });
 
-    expect(resolvedPath).toBe("/bin/git");
+    expect(resolvedPath).toBe(path.resolve("/bin/git"));
   });
 
   it("prefers the explicit hinted path when it is executable", () => {
@@ -108,14 +111,14 @@ describe("cli/git runtime helpers", () => {
       fsModule: {
         constants: { X_OK: 1 },
         accessSync(targetPath) {
-          if (targetPath !== "/custom/git") {
+          if (targetPath !== path.resolve("/custom/git")) {
             throw new Error("not executable");
           }
         },
       },
     });
 
-    expect(resolvedPath).toBe("/custom/git");
+    expect(resolvedPath).toBe(path.resolve("/custom/git"));
   });
 
   it("refreshes the managed hourly sync script when it changes or is missing", () => {

@@ -6,6 +6,7 @@ const request = require("supertest");
 
 const { registerOnboardingRoutes } = require("../../lib/server/routes/onboarding");
 const { kSetupDir } = require("../../lib/server/constants");
+const { posixFs, toPosixPath } = require("../helpers/posix-paths");
 
 const createBaseDeps = ({ onboarded = false, hasCodexOauth = false } = {}) => {
   const kOnboardingMarkerPath = "/tmp/alphaclaw/onboarded.json";
@@ -81,7 +82,7 @@ const createBaseDeps = ({ onboarded = false, hasCodexOauth = false } = {}) => {
 const createApp = (deps) => {
   const app = express();
   app.use(express.json());
-  registerOnboardingRoutes({ app, ...deps });
+  registerOnboardingRoutes({ app, ...deps, fs: posixFs(deps.fs) });
   return app;
 };
 
@@ -424,8 +425,8 @@ describe("server/routes/onboarding", () => {
     const deps = createBaseDeps();
     deps.fs.readFileSync.mockImplementation((p) => {
       if (p === "/tmp/openclaw/openclaw.json") return "{}";
-      if (p === path.join(kSetupDir, "core-prompts", "TOOLS.md")) return "Setup: {{SETUP_UI_URL}}";
-      if (p === path.join(kSetupDir, "hourly-git-sync.sh")) return "echo Auto-commit hourly sync";
+      if (p === toPosixPath(path.join(kSetupDir, "core-prompts", "TOOLS.md"))) return "Setup: {{SETUP_UI_URL}}";
+      if (p === toPosixPath(path.join(kSetupDir, "hourly-git-sync.sh"))) return "echo Auto-commit hourly sync";
       return "{}";
     });
     const app = createApp(deps);
@@ -468,7 +469,7 @@ describe("server/routes/onboarding", () => {
     expect(deps.fs.writeFileSync).toHaveBeenCalledWith(
       "/etc/cron.d/openclaw-hourly-sync",
       expect.stringContaining(
-        '0 * * * * root bash "/tmp/openclaw/.alphaclaw/hourly-git-sync.sh"',
+        `0 * * * * root bash "${path.normalize("/tmp/openclaw/.alphaclaw/hourly-git-sync.sh")}"`,
       ),
       expect.objectContaining({ mode: 0o644 }),
     );
@@ -574,9 +575,9 @@ describe("server/routes/onboarding", () => {
     deps.platform = "darwin";
     deps.fs.readFileSync.mockImplementation((p) => {
       if (p === "/tmp/openclaw/openclaw.json") return "{}";
-      if (p === path.join(kSetupDir, "skills", "control-ui", "SKILL.md")) return "BASE={{BASE_URL}}";
-      if (p === path.join(kSetupDir, "core-prompts", "TOOLS.md")) return "Setup: {{SETUP_UI_URL}}";
-      if (p === path.join(kSetupDir, "hourly-git-sync.sh")) return "echo Auto-commit hourly sync";
+      if (p === toPosixPath(path.join(kSetupDir, "skills", "control-ui", "SKILL.md"))) return "BASE={{BASE_URL}}";
+      if (p === toPosixPath(path.join(kSetupDir, "core-prompts", "TOOLS.md"))) return "Setup: {{SETUP_UI_URL}}";
+      if (p === toPosixPath(path.join(kSetupDir, "hourly-git-sync.sh"))) return "echo Auto-commit hourly sync";
       return "{}";
     });
     const app = createApp(deps);
@@ -599,8 +600,8 @@ describe("server/routes/onboarding", () => {
       const deps = createBaseDeps();
       deps.fs.readFileSync.mockImplementation((p) => {
         if (p === "/tmp/openclaw/openclaw.json") return "{}";
-        if (p === path.join(kSetupDir, "core-prompts", "TOOLS.md")) return "Setup: {{SETUP_UI_URL}}";
-        if (p === path.join(kSetupDir, "hourly-git-sync.sh")) return "echo Auto-commit hourly sync";
+        if (p === toPosixPath(path.join(kSetupDir, "core-prompts", "TOOLS.md"))) return "Setup: {{SETUP_UI_URL}}";
+        if (p === toPosixPath(path.join(kSetupDir, "hourly-git-sync.sh"))) return "echo Auto-commit hourly sync";
         return "{}";
       });
       const app = createApp(deps);
@@ -631,7 +632,7 @@ describe("server/routes/onboarding", () => {
     const deps = createBaseDeps();
     deps.fs.readFileSync.mockImplementation((p) => {
       if (p === "/tmp/openclaw/openclaw.json") return "{}";
-      if (p === path.join(kSetupDir, "hourly-git-sync.sh")) return "echo Auto-commit hourly sync";
+      if (p === toPosixPath(path.join(kSetupDir, "hourly-git-sync.sh"))) return "echo Auto-commit hourly sync";
       return "{}";
     });
     const app = createApp(deps);
@@ -648,8 +649,8 @@ describe("server/routes/onboarding", () => {
     const deps = createBaseDeps();
     deps.fs.readFileSync.mockImplementation((p) => {
       if (p === "/tmp/openclaw/openclaw.json") return "{}";
-      if (p === path.join(kSetupDir, "core-prompts", "TOOLS.md")) return "Setup: {{SETUP_UI_URL}}";
-      if (p === path.join(kSetupDir, "hourly-git-sync.sh")) return "echo Auto-commit hourly sync";
+      if (p === toPosixPath(path.join(kSetupDir, "core-prompts", "TOOLS.md"))) return "Setup: {{SETUP_UI_URL}}";
+      if (p === toPosixPath(path.join(kSetupDir, "hourly-git-sync.sh"))) return "echo Auto-commit hourly sync";
       return "{}";
     });
     const app = createApp(deps);
@@ -681,8 +682,8 @@ describe("server/routes/onboarding", () => {
     ]);
     deps.fs.readFileSync.mockImplementation((p) => {
       if (p === "/tmp/openclaw/openclaw.json") return "{}";
-      if (p === path.join(kSetupDir, "core-prompts", "TOOLS.md")) return "Setup: {{SETUP_UI_URL}}";
-      if (p === path.join(kSetupDir, "hourly-git-sync.sh")) return "echo Auto-commit hourly sync";
+      if (p === toPosixPath(path.join(kSetupDir, "core-prompts", "TOOLS.md"))) return "Setup: {{SETUP_UI_URL}}";
+      if (p === toPosixPath(path.join(kSetupDir, "hourly-git-sync.sh"))) return "echo Auto-commit hourly sync";
       return "{}";
     });
     const app = createApp(deps);
@@ -845,8 +846,8 @@ describe("server/routes/onboarding", () => {
         }),
       ],
       ["/tmp/openclaw/.git", "gitdir"],
-      [path.join(kSetupDir, "core-prompts", "TOOLS.md"), "Setup: {{SETUP_UI_URL}}"],
-      [path.join(kSetupDir, "hourly-git-sync.sh"), "echo Auto-commit hourly sync"],
+      [toPosixPath(path.join(kSetupDir, "core-prompts", "TOOLS.md")), "Setup: {{SETUP_UI_URL}}"],
+      [toPosixPath(path.join(kSetupDir, "hourly-git-sync.sh")), "echo Auto-commit hourly sync"],
     ]);
     deps.fs.existsSync.mockImplementation((targetPath) => files.has(targetPath));
     deps.fs.readFileSync.mockImplementation((targetPath) => files.get(targetPath) || "{}");
@@ -935,8 +936,8 @@ describe("server/routes/onboarding", () => {
           },
         }),
       ],
-      [path.join(kSetupDir, "core-prompts", "TOOLS.md"), "Setup: {{SETUP_UI_URL}}"],
-      [path.join(kSetupDir, "hourly-git-sync.sh"), "echo Auto-commit hourly sync"],
+      [toPosixPath(path.join(kSetupDir, "core-prompts", "TOOLS.md")), "Setup: {{SETUP_UI_URL}}"],
+      [toPosixPath(path.join(kSetupDir, "hourly-git-sync.sh")), "echo Auto-commit hourly sync"],
     ]);
     deps.fs.existsSync.mockImplementation((targetPath) => files.has(targetPath));
     deps.fs.readFileSync.mockImplementation((targetPath) => files.get(targetPath) || "{}");
@@ -976,8 +977,8 @@ describe("server/routes/onboarding", () => {
     const files = new Map([
       ["/tmp/openclaw/openclaw.json", JSON.stringify({ gateway: { auth: {} } })],
       ["/tmp/openclaw/.git", "gitdir"],
-      [path.join(kSetupDir, "core-prompts", "TOOLS.md"), "Setup: {{SETUP_UI_URL}}"],
-      [path.join(kSetupDir, "hourly-git-sync.sh"), "echo Auto-commit hourly sync"],
+      [toPosixPath(path.join(kSetupDir, "core-prompts", "TOOLS.md")), "Setup: {{SETUP_UI_URL}}"],
+      [toPosixPath(path.join(kSetupDir, "hourly-git-sync.sh")), "echo Auto-commit hourly sync"],
     ]);
     deps.fs.existsSync.mockImplementation((targetPath) => files.has(targetPath));
     deps.fs.readFileSync.mockImplementation((targetPath) => files.get(targetPath) || "{}");
@@ -1025,7 +1026,7 @@ describe("server/routes/onboarding", () => {
 
   it("rejects nested .openclaw import sources during scan", async () => {
     const deps = createBaseDeps();
-    const tempDir = path.join(os.tmpdir(), "alphaclaw-import-nested");
+    const tempDir = toPosixPath(path.join(os.tmpdir(), "alphaclaw-import-nested"));
     deps.fs.existsSync.mockImplementation((targetPath) => targetPath === tempDir);
     deps.fs.statSync.mockImplementation((targetPath) => {
       if (targetPath === tempDir || targetPath === `${tempDir}/.openclaw`) {
@@ -1062,7 +1063,7 @@ describe("server/routes/onboarding", () => {
 
   it("promotes workspace-only imports into WORKSPACE_DIR", async () => {
     const deps = createBaseDeps();
-    const tempDir = path.join(os.tmpdir(), "alphaclaw-import-workspace");
+    const tempDir = toPosixPath(path.join(os.tmpdir(), "alphaclaw-import-workspace"));
     deps.fs.existsSync.mockImplementation((targetPath) => {
       if (
         targetPath === tempDir ||
@@ -1226,7 +1227,7 @@ describe("server/routes/onboarding", () => {
 
   it("returns unresolved placeholder review data after import apply", async () => {
     const deps = createBaseDeps();
-    const tempDir = path.join(os.tmpdir(), "alphaclaw-import-placeholder-review");
+    const tempDir = toPosixPath(path.join(os.tmpdir(), "alphaclaw-import-placeholder-review"));
     const fileEntry = (name) => ({
       name,
       isFile: () => true,
@@ -1239,7 +1240,7 @@ describe("server/routes/onboarding", () => {
     });
     const files = new Map([
       [
-        path.join(tempDir, "openclaw.json"),
+        `${tempDir}/openclaw.json`,
         JSON.stringify({
           env: {
             vars: {
@@ -1260,7 +1261,7 @@ describe("server/routes/onboarding", () => {
         }),
       ],
       [
-        path.join(tempDir, "channels.json"),
+        `${tempDir}/channels.json`,
         JSON.stringify({
           slack: {
             botToken: "${SLACK_BOT_TOKEN}",
@@ -1292,7 +1293,7 @@ describe("server/routes/onboarding", () => {
       if (targetPath === deps.constants.OPENCLAW_DIR) {
         return [];
       }
-      if (targetPath === path.join(tempDir, "workspace")) {
+      if (targetPath === `${tempDir}/workspace`) {
         return [];
       }
       return [];
@@ -1331,17 +1332,17 @@ describe("server/routes/onboarding", () => {
         { key: "SLACK_BOT_TOKEN", status: "missing" },
       ],
     });
-    expect(files.get(path.join(deps.constants.OPENCLAW_DIR, "openclaw.json"))).toContain(
+    expect(files.get(path.posix.join(deps.constants.OPENCLAW_DIR, "openclaw.json"))).toContain(
       '"token": "${OPENCLAW_GATEWAY_TOKEN}"',
     );
-    expect(files.get(path.join(deps.constants.OPENCLAW_DIR, "openclaw.json"))).toContain(
+    expect(files.get(path.posix.join(deps.constants.OPENCLAW_DIR, "openclaw.json"))).toContain(
       '"token": "${WEBHOOK_TOKEN}"',
     );
   });
 
   it("keeps imported channels enabled and clears pairing allowlists during import apply", async () => {
     const deps = createBaseDeps();
-    const tempDir = path.join(os.tmpdir(), "alphaclaw-import-reset-pairings");
+    const tempDir = toPosixPath(path.join(os.tmpdir(), "alphaclaw-import-reset-pairings"));
     const fileEntry = (name) => ({
       name,
       isFile: () => true,
@@ -1354,7 +1355,7 @@ describe("server/routes/onboarding", () => {
     });
     const files = new Map([
       [
-        path.join(tempDir, "openclaw.json"),
+        `${tempDir}/openclaw.json`,
         JSON.stringify({
           channels: {
             $include: "channels.json",
@@ -1362,7 +1363,7 @@ describe("server/routes/onboarding", () => {
         }),
       ],
       [
-        path.join(tempDir, "channels.json"),
+        `${tempDir}/channels.json`,
         JSON.stringify({
           telegram: {
             enabled: true,
@@ -1390,21 +1391,21 @@ describe("server/routes/onboarding", () => {
         }),
       ],
       [
-        path.join(tempDir, "credentials", "telegram-main-allowFrom.json"),
+        `${tempDir}/credentials/telegram-main-allowFrom.json`,
         JSON.stringify({
           allowFrom: ["telegram-user"],
           source: "imported",
         }),
       ],
       [
-        path.join(tempDir, "credentials", "discord-main-allowFrom.json"),
+        `${tempDir}/credentials/discord-main-allowFrom.json`,
         JSON.stringify({
           allowFrom: ["discord-user"],
           source: "imported",
         }),
       ],
     ]);
-    const directories = new Set([tempDir, path.join(tempDir, "credentials")]);
+    const directories = new Set([tempDir, `${tempDir}/credentials`]);
     deps.fs.existsSync.mockImplementation(
       (targetPath) => directories.has(targetPath) || files.has(targetPath),
     );
@@ -1425,7 +1426,7 @@ describe("server/routes/onboarding", () => {
           dirEntry("credentials"),
         ];
       }
-      if (targetPath === path.join(tempDir, "credentials")) {
+      if (targetPath === `${tempDir}/credentials`) {
         return [
           fileEntry("telegram-main-allowFrom.json"),
           fileEntry("discord-main-allowFrom.json"),
@@ -1434,7 +1435,7 @@ describe("server/routes/onboarding", () => {
       if (targetPath === deps.constants.OPENCLAW_DIR) {
         return [];
       }
-      if (targetPath === path.join(deps.constants.OPENCLAW_DIR, "credentials")) {
+      if (targetPath === path.posix.join(deps.constants.OPENCLAW_DIR, "credentials")) {
         return ["telegram-main-allowFrom.json", "discord-main-allowFrom.json"];
       }
       return [];
@@ -1475,7 +1476,7 @@ describe("server/routes/onboarding", () => {
 
     expect(res.status).toBe(200);
     expect(
-      JSON.parse(files.get(path.join(deps.constants.OPENCLAW_DIR, "channels.json"))),
+      JSON.parse(files.get(path.posix.join(deps.constants.OPENCLAW_DIR, "channels.json"))),
     ).toEqual({
       telegram: {
         enabled: true,
@@ -1498,7 +1499,7 @@ describe("server/routes/onboarding", () => {
     expect(
       JSON.parse(
         files.get(
-          path.join(
+          path.posix.join(
             deps.constants.OPENCLAW_DIR,
             "credentials",
             "telegram-main-allowFrom.json",
@@ -1512,7 +1513,7 @@ describe("server/routes/onboarding", () => {
     expect(
       JSON.parse(
         files.get(
-          path.join(
+          path.posix.join(
             deps.constants.OPENCLAW_DIR,
             "credentials",
             "discord-main-allowFrom.json",
@@ -1527,7 +1528,7 @@ describe("server/routes/onboarding", () => {
 
   it("returns prefill values from included channel config files during import apply", async () => {
     const deps = createBaseDeps();
-    const tempDir = path.join(os.tmpdir(), "alphaclaw-import-prefill-includes");
+    const tempDir = toPosixPath(path.join(os.tmpdir(), "alphaclaw-import-prefill-includes"));
     const fileEntry = (name) => ({
       name,
       isFile: () => true,
@@ -1535,7 +1536,7 @@ describe("server/routes/onboarding", () => {
     });
     const files = new Map([
       [
-        path.join(tempDir, "openclaw.json"),
+        `${tempDir}/openclaw.json`,
         JSON.stringify({
           channels: {
             $include: "channels.json",
@@ -1543,7 +1544,7 @@ describe("server/routes/onboarding", () => {
         }),
       ],
       [
-        path.join(tempDir, "channels.json"),
+        `${tempDir}/channels.json`,
         JSON.stringify({
           discord: {
             enabled: true,
@@ -1609,7 +1610,7 @@ describe("server/routes/onboarding", () => {
 
   it("canonicalizes imported env refs for known config paths during import apply", async () => {
     const deps = createBaseDeps();
-    const tempDir = path.join(os.tmpdir(), "alphaclaw-import-canonical-env-ref");
+    const tempDir = toPosixPath(path.join(os.tmpdir(), "alphaclaw-import-canonical-env-ref"));
     const fileEntry = (name) => ({
       name,
       isFile: () => true,
@@ -1617,7 +1618,7 @@ describe("server/routes/onboarding", () => {
     });
     const files = new Map([
       [
-        path.join(tempDir, "openclaw.json"),
+        `${tempDir}/openclaw.json`,
         JSON.stringify({
           tools: {
             web: {
@@ -1629,7 +1630,7 @@ describe("server/routes/onboarding", () => {
           },
         }),
       ],
-      [path.join(tempDir, ".env"), "REDACTED_USE_ENV_VAR=brave-live-value\n"],
+      [`${tempDir}/.env`, "REDACTED_USE_ENV_VAR=brave-live-value\n"],
     ]);
     const directories = new Set([tempDir]);
     deps.fs.existsSync.mockImplementation(
@@ -1703,7 +1704,7 @@ describe("server/routes/onboarding", () => {
       { key: "BRAVE_API_KEY", value: "brave-live-value" },
     ]);
     const importedConfig = files.get(
-      path.join(deps.constants.OPENCLAW_DIR, "openclaw.json"),
+      path.posix.join(deps.constants.OPENCLAW_DIR, "openclaw.json"),
     );
     expect(importedConfig).toContain('"apiKey": "${BRAVE_API_KEY}"');
     expect(importedConfig).not.toContain("REDACTED_USE_ENV_VAR");
@@ -1711,10 +1712,10 @@ describe("server/routes/onboarding", () => {
 
   it("rejects import apply when approved secrets were not in the server scan", async () => {
     const deps = createBaseDeps();
-    const tempDir = path.join(os.tmpdir(), "alphaclaw-import-invalid-secret");
+    const tempDir = toPosixPath(path.join(os.tmpdir(), "alphaclaw-import-invalid-secret"));
     const files = new Map([
       [
-        path.join(tempDir, "openclaw.json"),
+        `${tempDir}/openclaw.json`,
         JSON.stringify({
           models: {
             providers: {

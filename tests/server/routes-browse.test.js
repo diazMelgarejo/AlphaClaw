@@ -461,6 +461,7 @@ describe("server/routes/browse", () => {
     fs.writeFileSync(filePath, '{"restore":true}\n', "utf8");
 
     runGit(rootDir, "init");
+    runGit(rootDir, "config core.autocrlf false");
     runGit(rootDir, "config user.email test@example.com");
     runGit(rootDir, "config user.name Test User");
     runGit(rootDir, "add restore-me.json");

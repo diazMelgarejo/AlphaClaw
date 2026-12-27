@@ -6,8 +6,9 @@ const {
   maskValue,
   parseEnvFileSecrets,
 } = require("../../lib/server/onboarding/import/secret-detector");
+const { posixFs } = require("../helpers/posix-paths");
 
-const createMockFs = (files = {}) => ({
+const createMockFs = (files = {}) => posixFs({
   readFileSync: (p) => {
     if (files[p] !== undefined) return files[p];
     throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
