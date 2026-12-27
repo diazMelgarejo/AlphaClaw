@@ -6,6 +6,7 @@ const { DatabaseSync } = require("node:sqlite");
 const request = require("supertest");
 
 const { registerPairingRoutes } = require("../../lib/server/routes/pairings");
+const { posixFs } = require("../helpers/posix-paths");
 
 const createApp = ({
   clawCmd,
@@ -20,7 +21,7 @@ const createApp = ({
     app,
     clawCmd,
     isOnboarded,
-    fsModule,
+    fsModule: posixFs(fsModule),
     openclawDir,
     approveDevicePairingDirect,
   });
