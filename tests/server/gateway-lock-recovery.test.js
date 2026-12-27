@@ -6,7 +6,8 @@ const { createHash } = require("node:crypto");
 const { findOpenclawPackage, resolveOpenclawCliPath } = require("../../lib/server/openclaw-doctor-preflight");
 
 describe("Gateway lock startup recovery", () => {
-  it("recovers an unchanged legacy lock through the real OpenClaw CLI", () => {
+  // OpenClaw names the lock folder after the Unix user id.
+  it.skipIf(!process.getuid)("recovers an unchanged legacy lock through the real OpenClaw CLI", () => {
     const stateDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "alphaclaw-lock-recovery-")));
     const configPath = path.join(stateDir, "openclaw.json");
     fs.writeFileSync(configPath, JSON.stringify({ gateway: { mode: "local" } }));
