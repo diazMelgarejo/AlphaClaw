@@ -39,23 +39,32 @@ Activate this skill when:
 | Files | kebab-case |
 | Functions | camelCase |
 | Classes | PascalCase |
-| Constants | SCREAMING_SNAKE_CASE |
+| Constants | `k` + PascalCase, e.g. `kSystemBinDir` |
 
-- Example: `server-utils.js`, `platform-support.js`
+- Example: `agent-config.js`, `auth-profiles.js`
 
-**Import Style: Relative Imports**
+**Module System**
+
+The two halves of the codebase use different module systems. Match the file you are editing.
+
+| Area | Module system |
+|------|---------------|
+| `bin/`, `lib/server/`, `lib/platform.js` | CommonJS (`require`, `module.exports`) |
+| `lib/public/js/` (Setup UI) | ES modules (`import`, named `export`) |
 
 ```js
-// Use relative imports
-import { startServer } from '../server/start-server.js';
+// lib/server/: CommonJS with relative paths
+const { isTruthyFlag } = require("./utils/boolean");
+
+module.exports = { newFeature };
 ```
 
-**Export Style: Named Exports**
-
 ```js
-// lib/platform.js
-export function detectPlatform() { ... }
-export const SUPPORTED_PLATFORMS = ['linux', 'darwin'];
+// lib/public/js/: ES modules with named exports
+import { h } from "preact";
+import { Gateway } from "../gateway.js";
+
+export const newComponent = () => { ... };
 ```
 
 **Commit Messages**
@@ -74,7 +83,7 @@ feat(server): add onboarding route for new users
 
 ### Feature Development with Tests and Docs
 **Trigger:** When adding a new capability, platform support, or major fix
-**Command:** `/feature`
+**Command:** `/feature-development`
 
 1. Modify or add implementation files (e.g., `bin/alphaclaw.js`, `lib/server/`, `lib/platform.js`).
 2. Update or add corresponding test files (e.g., `tests/server/`, `tests/frontend/`).
@@ -83,16 +92,17 @@ feat(server): add onboarding route for new users
 **Example:**
 ```js
 // lib/server/new-feature.js
-export function newFeature() { ... }
+const newFeature = () => true;
+
+module.exports = { newFeature };
 ```
 ```js
 // tests/server/new-feature.test.js
-import { newFeature } from '../../lib/server/new-feature.js';
-import { describe, it, expect } from 'vitest';
+const { newFeature } = require("../../lib/server/new-feature");
 
-describe('newFeature', () => {
-  it('should work as expected', () => {
-    expect(newFeature()).toBeTruthy();
+describe("newFeature", () => {
+  it("should work as expected", () => {
+    expect(newFeature()).toBe(true);
   });
 });
 ```
@@ -101,7 +111,6 @@ describe('newFeature', () => {
 
 ### Merge Upstream and Resolve Conflicts
 **Trigger:** When upstream changes need to be integrated into a long-lived PR or feature branch
-**Command:** `/merge-upstream`
 
 1. Merge `upstream/main` or release branch into your working branch.
 2. Resolve merge conflicts, preserving custom logic or guards.
@@ -121,7 +130,6 @@ pnpm test
 
 ### Platform-Specific Support and Testing
 **Trigger:** When adding support for a new OS or fixing platform-specific bugs
-**Command:** `/platform-support`
 
 1. Add or update platform detection and logic (e.g., `lib/platform.js`, `bin/alphaclaw.js`).
 2. Update or add platform-specific scripts/templates (e.g., `lib/scripts/macos-hourly-sync.plist.template`).
@@ -130,17 +138,16 @@ pnpm test
 
 **Example:**
 ```js
-// lib/platform.js
-export function isMacOS() {
-  return process.platform === 'darwin';
-}
+// Pass the platform in, so that every OS can be tested on any machine
+const { getBinPath } = require("../platform");
+
+const binPath = getBinPath({ platform: "darwin", isWritable, homedir, managedBinDir });
 ```
 
 ---
 
 ### Test Failure Triage and Fix
 **Trigger:** When tests fail after a merge, refactor, or platform update
-**Command:** `/fix-tests`
 
 1. Identify failing/flaky tests.
 2. Diagnose root cause (e.g., merge residue, environment changes, resource leaks).
@@ -151,7 +158,6 @@ export function isMacOS() {
 
 ### Documentation Knowledge System Update
 **Trigger:** When new lessons are learned, new workflows established, or after significant merges/fixes
-**Command:** `/add-lesson`
 
 1. Add or update `docs/Lessons.MD` with session logs or lessons.
 2. Add or update `docs/wiki/*.md` with detailed articles.
@@ -162,7 +168,6 @@ export function isMacOS() {
 
 ### CI Config and Cross-Platform Test Matrix Update
 **Trigger:** When adding platform support or improving test coverage in CI
-**Command:** `/ci-update`
 
 1. Update `.github/workflows/ci.yml` to add new OS matrix entries or test steps.
 2. Update or add scripts/tests to support new CI paths.
@@ -173,6 +178,8 @@ export function isMacOS() {
 ### Test Framework: vitest
 
 ### File Pattern: `*.test.js`
+
+`vitest.config.js` sets `globals: true`, so `describe`, `it`, `expect` and `vi` need no import.
 
 ### Test Types
 
@@ -188,13 +195,18 @@ This project has coverage reporting configured. Aim for 80%+ coverage.
 
 ```js
 // tests/server/platform.test.js
-import { detectPlatform } from '../../lib/platform.js';
-import { describe, it, expect, vi } from 'vitest';
+const path = require("path");
+const { getBinPath } = require("../../lib/platform");
 
-describe('detectPlatform', () => {
-  it('should return "darwin" on macOS', () => {
-    vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
-    expect(detectPlatform()).toBe('darwin');
+describe("getBinPath", () => {
+  it("returns ~/.local/bin on darwin when /usr/local/bin is unwritable", () => {
+    const result = getBinPath({
+      platform: "darwin",
+      isWritable: () => false,
+      homedir: () => "/fakehome",
+      managedBinDir: "/managed/bin",
+    });
+    expect(result).toBe(path.join("/fakehome", ".local", "bin"));
   });
 });
 ```
@@ -217,14 +229,13 @@ try {
 
 ## Commands
 
-| Command            | Purpose                                                  |
-|---------------------|-----------------------------------------------------------|
-| `/feature`          | Start feature development with tests and documentation    |
-| `/merge-upstream`   | Merge upstream changes and resolve conflicts               |
-| `/platform-support` | Add or fix platform-specific logic and tests               |
-| `/fix-tests`        | Diagnose and fix failing or flaky tests                    |
-| `/add-lesson`       | Add or update documentation, lessons, or wiki pages         |
-| `/ci-update`        | Update CI configuration or test matrix                     |
+| Command | Purpose |
+|---------|---------|
+| `/feature-development` | Start feature development with tests and documentation |
+| `/test-driven-development` | Write a failing test, make it pass, then refactor |
+| `/refactoring` | Change structure while the tests stay green |
+
+The other workflows above have no command file. Follow their steps directly.
 
 ## Best Practices
 
@@ -236,7 +247,7 @@ Based on analysis of the codebase, follow these practices:
 - Write tests using vitest
 - Follow *.test.js naming pattern
 - Use kebab-case for file names
-- Prefer named exports
+- Prefer named exports in the Setup UI and an exported object in CommonJS files
 - Follow the documented Workflows above for their respective triggers
 
 ### Don't
