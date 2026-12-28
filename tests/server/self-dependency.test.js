@@ -1,0 +1,158 @@
+const fs = require("fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const {
+  looksLikeGitDependency,
+  resolveSelfDependency,
+  resolveSelfUpdatePackage,
+} = require("../../lib/server/self-dependency");
+
+describe("server/self-dependency", () => {
+  describe("looksLikeGitDependency", () => {
+    it("flags git URL specs", () => {
+      for (const spec of [
+        "git+https://github.com/garrytan/alphaclaw.git#main",
+        "github:garrytan/alphaclaw#main",
+        "git+ssh://git@github.com/garrytan/alphaclaw.git",
+        "https://github.com/garrytan/alphaclaw",
+        "git://example.com/alphaclaw.git",
+      ]) {
+        expect(looksLikeGitDependency(spec)).toBe(true);
+      }
+    });
+
+    it("does not flag npm version specs", () => {
+      for (const spec of ["0.9.18", "^0.9.0", "latest", "~1.2.3", ""]) {
+        expect(looksLikeGitDependency(spec)).toBe(false);
+      }
+    });
+  });
+
+  describe("resolveSelfDependency", () => {
+    const makeFs = (pkgByPath) => ({
+      ...fs,
+      existsSync: (p) => Object.prototype.hasOwnProperty.call(pkgByPath, p),
+      readFileSync: (p) => {
+        if (!pkgByPath[p]) throw new Error(`no such file: ${p}`);
+        return JSON.stringify(pkgByPath[p]);
+      },
+    });
+
+    it("resolves a git-pinned consumer dependency under the alphaclaw alias", () => {
+      const fsImpl = makeFs({
+        "/app/package.json": {
+          dependencies: {
+            alphaclaw: "git+https://github.com/garrytan/alphaclaw.git#main",
+          },
+        },
+      });
+      const result = resolveSelfDependency({
+        fsImpl,
+        startDir: "/app/node_modules/alphaclaw/lib/server",
+      });
+      expect(result).toEqual({
+        installDir: "/app",
+        key: "alphaclaw",
+        spec: "git+https://github.com/garrytan/alphaclaw.git#main",
+        isGit: true,
+      });
+    });
+
+    it("updates from this package, never from the unrelated npm package named alphaclaw", () => {
+      const { name } = require("../../package.json");
+      expect(resolveSelfUpdatePackage("alphaclaw")).toEqual({ key: "alphaclaw", spec: `npm:${name}@latest` });
+      expect(resolveSelfUpdatePackage(null)).toEqual({ key: name, spec: "latest" });
+      expect(resolveSelfUpdatePackage("@chrysb/alphaclaw")).toEqual({ key: "@chrysb/alphaclaw", spec: "latest" });
+    });
+
+    it("resolves this package under its own npm name", () => {
+      const { name } = require("../../package.json");
+      const result = resolveSelfDependency({
+        fsImpl: makeFs({ "/app/package.json": { dependencies: { [name]: "1.2.3" } } }),
+        startDir: `/app/node_modules/${name}/lib/server`,
+      });
+      expect(result).toEqual({ installDir: "/app", key: name, spec: "1.2.3", isGit: false });
+    });
+
+    it("resolves a legacy npm-pinned @chrysb/alphaclaw dependency", () => {
+      const fsImpl = makeFs({
+        "/app/package.json": {
+          dependencies: { "@chrysb/alphaclaw": "0.9.18" },
+        },
+      });
+      const result = resolveSelfDependency({
+        fsImpl,
+        startDir: "/app/node_modules/@chrysb/alphaclaw/lib/server",
+      });
+      expect(result.key).toBe("@chrysb/alphaclaw");
+      expect(result.spec).toBe("0.9.18");
+      expect(result.isGit).toBe(false);
+      expect(result.installDir).toBe("/app");
+    });
+
+    it("returns no dependency when none is declared", () => {
+      const fsImpl = makeFs({
+        "/app/package.json": { dependencies: { express: "^4.0.0" } },
+      });
+      const result = resolveSelfDependency({
+        fsImpl,
+        startDir: "/app/node_modules/alphaclaw/lib/server",
+      });
+      expect(result.key).toBeNull();
+      expect(result.spec).toBeNull();
+      expect(result.isGit).toBe(false);
+    });
+
+    it("follows a symlinked consumer package.json by default", () => {
+      const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "alphaclaw-self-dep-"));
+      try {
+        const realManifest = path.join(tmpRoot, "real-package.json");
+        fs.writeFileSync(
+          realManifest,
+          JSON.stringify({
+            dependencies: {
+              alphaclaw: "git+https://github.com/garrytan/alphaclaw.git#main",
+            },
+          }),
+        );
+        const appDir = path.join(tmpRoot, "app");
+        const startDir = path.join(appDir, "node_modules", "alphaclaw", "lib", "server");
+        fs.mkdirSync(startDir, { recursive: true });
+        fs.symlinkSync(realManifest, path.join(appDir, "package.json"));
+
+        const result = resolveSelfDependency({ startDir });
+        expect(result).toEqual({
+          installDir: appDir,
+          key: "alphaclaw",
+          spec: "git+https://github.com/garrytan/alphaclaw.git#main",
+          isGit: true,
+        });
+      } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true });
+      }
+    });
+
+    it("uses an optional readFile override when supplied", () => {
+      const seen = [];
+      const fsImpl = makeFs({
+        "/app/package.json": { dependencies: { alphaclaw: "0.10.369" } },
+      });
+      const result = resolveSelfDependency({
+        fsImpl,
+        startDir: "/app/node_modules/alphaclaw/lib/server",
+        readFile: (pkgPath) => {
+          seen.push(pkgPath);
+          return JSON.stringify({ dependencies: { alphaclaw: "0.10.369" } });
+        },
+      });
+      expect(seen).toEqual(["/app/package.json"]);
+      expect(result).toEqual({
+        installDir: "/app",
+        key: "alphaclaw",
+        spec: "0.10.369",
+        isGit: false,
+      });
+    });
+  });
+});

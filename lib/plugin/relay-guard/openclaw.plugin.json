@@ -1,0 +1,42 @@
+{
+  "id": "relay-guard",
+  "activation": {
+    "onStartup": true
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "_alphaclawManaged": {
+        "type": "string"
+      },
+      "rootDir": {
+        "type": "string"
+      },
+      "delegateAgents": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "delegateTools": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "logDirs": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "traceStatePaths": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

@@ -3,6 +3,7 @@ const os = require("os");
 const path = require("path");
 const { execFileSync, execSync } = require("child_process");
 const {
+  ensureMainUpstream,
   restoreMissingOpenclawConfigFromRemote,
 } = require("../../lib/cli/openclaw-config-restore");
 
@@ -137,5 +138,161 @@ describe("restoreMissingOpenclawConfigFromRemote", () => {
 
     expect(restore()).toMatchObject({ restored: true, branch });
     expect(readConfig(repos.openclawDir)).toEqual({ source: "remote-v1" });
+  });
+});
+
+describe("restoreMissingOpenclawConfigFromRemote with injected modules", () => {
+  const makeFsModule = (overrides = {}) => ({
+    existsSync: vi.fn(() => false),
+    writeFileSync: vi.fn(),
+    rmSync: vi.fn(),
+    mkdtempSync: vi.fn((prefix) => `${prefix}XXXX`),
+    ...overrides,
+  });
+  const osModule = { tmpdir: () => "/fake-tmp" };
+
+  it("requires an openclawDir", () => {
+    expect(() => restoreMissingOpenclawConfigFromRemote({})).toThrow(
+      "openclawDir is required",
+    );
+  });
+
+  it("writes a GIT_ASKPASS helper when a GitHub token exists and skips empty remote configs", () => {
+    const fsModule = makeFsModule();
+    const logs = [];
+    const commands = [];
+    const execSyncImpl = vi.fn((command, options = {}) => {
+      commands.push({ command, options });
+      if (command.includes("symbolic-ref")) return "release\n";
+      return "";
+    });
+    const execFileSyncImpl = vi.fn((_file, args, options = {}) => {
+      commands.push({ command: args, options });
+      return args[0] === "show" ? "   \n" : "";
+    });
+
+    const result = restoreMissingOpenclawConfigFromRemote({
+      fsModule,
+      osModule,
+      execSyncImpl,
+      execFileSyncImpl,
+      env: { GITHUB_TOKEN: "gh-token", PATH: "/usr/bin" },
+      logger: { log: (message) => logs.push(message) },
+      processId: 4242,
+      openclawDir: "/data/.openclaw",
+    });
+
+    expect(result).toEqual({
+      restored: false,
+      skipped: true,
+      reason: "empty_remote",
+      branch: "release",
+    });
+    // Askpass is written into a private mkdtemp dir (H14), not a predictable
+    // ${pid} path.
+    const askPassDir = "/fake-tmp/alphaclaw-askpass-XXXX";
+    const askPassPath = `${askPassDir}/askpass.sh`;
+    expect(fsModule.mkdtempSync).toHaveBeenCalledWith(
+      "/fake-tmp/alphaclaw-askpass-",
+    );
+    expect(fsModule.writeFileSync).toHaveBeenCalledTimes(1);
+    expect(fsModule.writeFileSync).toHaveBeenCalledWith(
+      askPassPath,
+      expect.stringContaining("x-access-token"),
+      { mode: 0o700 },
+    );
+    const lsRemote = commands.find((entry) => entry.command.includes("ls-remote"));
+    expect(lsRemote.command.at(-1)).toBe("release");
+    expect(lsRemote.options.env).toEqual(
+      expect.objectContaining({
+        GITHUB_TOKEN: "gh-token",
+        GIT_TERMINAL_PROMPT: "0",
+        GIT_ASKPASS: askPassPath,
+      }),
+    );
+    expect(fsModule.rmSync).toHaveBeenCalledWith(askPassDir, {
+      recursive: true,
+      force: true,
+    });
+    expect(logs).toContain(
+      "[alphaclaw] Remote config restore skipped: remote config empty",
+    );
+  });
+
+  it("falls back to the main branch and reports errors even when askpass cleanup fails", () => {
+    const fsModule = makeFsModule({
+      rmSync: vi.fn(() => {
+        throw new Error("rm failed");
+      }),
+    });
+    const execSyncImpl = vi.fn(() => {
+      throw new Error("network down");
+    });
+    const logs = [];
+
+    const result = restoreMissingOpenclawConfigFromRemote({
+      fsModule,
+      osModule,
+      execSyncImpl,
+      execFileSyncImpl: execSyncImpl,
+      env: { GITHUB_TOKEN: "gh-token" },
+      logger: { log: (message) => logs.push(message) },
+      processId: 7,
+      openclawDir: "/data/.openclaw",
+    });
+
+    expect(result).toMatchObject({
+      restored: false,
+      skipped: true,
+      reason: "error",
+      branch: "main",
+    });
+    expect(result.error).toBeInstanceOf(Error);
+    expect(fsModule.rmSync).toHaveBeenCalled();
+    expect(logs.some((message) => message.includes("network down"))).toBe(true);
+  });
+});
+
+describe("ensureMainUpstream", () => {
+  it("returns false when main already has an upstream", () => {
+    const execSyncImpl = vi.fn(() => "");
+
+    expect(ensureMainUpstream({ execSyncImpl, openclawDir: "/d" })).toBe(false);
+    expect(execSyncImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it("sets origin/main as the upstream when missing", () => {
+    const gitEnv = { GIT_ASKPASS: "/tmp/askpass.sh" };
+    const execSyncImpl = vi.fn((command) => {
+      if (command.includes("rev-parse")) throw new Error("no upstream");
+      return "";
+    });
+
+    expect(ensureMainUpstream({ execSyncImpl, openclawDir: "/d", gitEnv })).toBe(
+      true,
+    );
+    expect(execSyncImpl).toHaveBeenCalledWith(
+      "git branch --set-upstream-to=origin/main main",
+      expect.objectContaining({ cwd: "/d", env: gitEnv }),
+    );
+  });
+
+  it("returns false when the main branch does not exist", () => {
+    const execSyncImpl = vi.fn((command) => {
+      if (command.includes("show-ref")) throw new Error("no main branch");
+      return "";
+    });
+
+    expect(ensureMainUpstream({ execSyncImpl, openclawDir: "/d" })).toBe(false);
+    expect(execSyncImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns false when setting the upstream fails", () => {
+    const execSyncImpl = vi.fn((command) => {
+      if (command.includes("show-ref")) return "";
+      throw new Error("cannot set upstream");
+    });
+
+    expect(ensureMainUpstream({ execSyncImpl, openclawDir: "/d" })).toBe(false);
   });
 });

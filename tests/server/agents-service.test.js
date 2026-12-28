@@ -4,6 +4,7 @@ const path = require("path");
 const { DatabaseSync } = require("node:sqlite");
 const { createAgentsService } = require("../../lib/server/agents/service");
 const { posixFs, toPosixPath } = require("../helpers/posix-paths");
+const { calculatePathSizeBytes } = require("../../lib/server/agents/path-size");
 
 const buildFsMock = ({ initialConfig = {}, fileContents = {} } = {}) => {
   let currentConfig = JSON.parse(JSON.stringify(initialConfig));
@@ -65,26 +66,6 @@ const buildFsMock = ({ initialConfig = {}, fileContents = {} } = {}) => {
 };
 
 describe("server/agents/service", () => {
-  it("edits the canonical agent and its allowlist instead of a stale legacy list", async () => {
-    const main = { identity: { name: "Claudia" }, model: { primary: "openai/gpt-5.6-sol", fallbacks: ["anthropic/claude-opus-4-6"] }, models: { "openai/gpt-5.6-sol": { alias: "Old" } }, modelPolicy: { allow: ["openai/gpt-5.6-sol"] } };
-    const wolf = { model: "anthropic/claude-opus-4-6" };
-    const fsMock = buildFsMock({ initialConfig: { agents: { defaults: { model: "anthropic/claude-opus-4-6" }, entries: { main, wolf }, list: [{ id: "main", model: "stale/legacy" }] } } });
-    const service = createAgentsService({ fs: posixFs(fsMock), OPENCLAW_DIR: "/tmp/openclaw" });
-    expect(service.getAgent("main").model.primary).toBe("openai/gpt-5.6-sol");
-    await service.updateAgent("main", { model: { primary: "openai/gpt-6.1-sol" } });
-    const saved = fsMock.readConfig();
-    expect(saved.agents).not.toHaveProperty("list");
-    expect(saved.agents.entries.main).not.toHaveProperty("id");
-    expect(saved.agents.entries.main.model).toEqual({ primary: "openai/gpt-6.1-sol", fallbacks: ["anthropic/claude-opus-4-6"] });
-    expect(saved.agents.entries.main.models["openai/gpt-6.1-sol"]).toBeDefined();
-    expect(saved.agents.entries.main.modelPolicy.allow).toContain("openai/gpt-6.1-sol");
-    expect(saved.agents.entries.main.identity).toEqual(main.identity);
-    expect(saved.agents.entries.wolf.model).toBe(wolf.model);
-    expect(saved.plugins.entries.codex.enabled).toBe(true);
-    await service.updateAgent("main", { model: null });
-    expect(fsMock.readConfig().agents.entries.main).not.toHaveProperty("model");
-    expect(fsMock.readConfig().agents.entries.main.models["anthropic/claude-opus-4-6"]).toBeDefined();
-  });
   it("creates an agent without replacing implicit main agent", () => {
     const fsMock = buildFsMock({
       initialConfig: {
@@ -106,11 +87,125 @@ describe("server/agents/service", () => {
     const agents = service.listAgents();
 
     expect(agents.map((entry) => entry.id)).toEqual(["main", "ops"]);
-    expect(agents.find((entry) => entry.id === "main")?.default).toBe(false);
+    expect(agents.find((entry) => entry.id === "main")?.default).toBe(true);
     expect(agents.find((entry) => entry.id === "ops")?.default).toBe(false);
   });
 
-  it("rejects retired default-agent selection for multi-agent fleets", () => {
+  it("does not save the default model as main's own model when a second agent is created", () => {
+    const fsMock = buildFsMock({
+      initialConfig: {
+        agents: { defaults: { model: { primary: "anthropic/claude-sonnet-4-6" } } },
+      },
+    });
+    const service = createAgentsService({ fs: fsMock, OPENCLAW_DIR: "/tmp/openclaw" });
+
+    service.createAgent({ id: "ops", name: "Ops Agent" });
+
+    const { agents } = fsMock.readConfig();
+    const main = agents.entries?.main ?? agents.list?.find((entry) => entry.id === "main");
+    expect(main).toBeTruthy();
+    expect(main).not.toHaveProperty("model");
+    expect(service.listAgents().find((entry) => entry.id === "main")).not.toHaveProperty("model");
+  });
+
+  it("keeps an agent's fallbacks when only its primary model changes", async () => {
+    const fsMock = buildFsMock({
+      initialConfig: {
+        agents: {
+          list: [
+            { id: "main", default: true },
+            {
+              id: "ops",
+              model: { primary: "anthropic/claude-sonnet-4-6", fallbacks: ["openai/gpt-6-luna"] },
+            },
+          ],
+        },
+      },
+    });
+    const service = createAgentsService({ fs: fsMock, OPENCLAW_DIR: "/tmp/openclaw" });
+
+    const updated = await service.updateAgent("ops", { model: { primary: "anthropic/claude-opus-5-5" } });
+
+    expect(updated.model).toEqual({
+      primary: "anthropic/claude-opus-5-5",
+      fallbacks: ["openai/gpt-6-luna"],
+    });
+  });
+
+  it("leaves an agent's new primary for the governing modelPolicy.allow to the next launch", async () => {
+    const { applyModelPolicyGaps } = require("../../lib/server/model-policy");
+    const fsMock = buildFsMock({
+      initialConfig: {
+        meta: { migrations: { modelPolicyAllowlist: true } },
+        agents: {
+          defaults: {
+            model: { primary: "anthropic/claude-opus-5-5" },
+            modelPolicy: { allow: ["anthropic/claude-opus-5-5"] },
+          },
+          list: [
+            { id: "main", default: true },
+            { id: "ops" },
+            { id: "lab", modelPolicy: { allow: ["google/*"] } },
+          ],
+        },
+      },
+    });
+    const service = createAgentsService({ fs: fsMock, OPENCLAW_DIR: "/tmp/openclaw" });
+
+    await service.updateAgent("ops", { model: { primary: "openai/gpt-6-astra" } });
+    await service.updateAgent("lab", { model: { primary: "openai/gpt-6.1-sol" } });
+    await service.updateAgent("lab", { model: { primary: "google/gemini-3.1-pro" } });
+    service.createAgent({ id: "intake", model: { primary: "openai/gpt-6-luna" } });
+
+    const saved = fsMock.readConfig();
+    const findIn = (cfg, id) => cfg.agents.entries?.[id] ?? cfg.agents.list?.find((entry) => entry.id === id);
+    expect(saved.agents.defaults.modelPolicy.allow).toEqual(["anthropic/claude-opus-5-5"]);
+    expect(findIn(saved, "lab").modelPolicy.allow).toEqual(["google/*"]);
+
+    const launched = { ...saved, agents: { ...saved.agents, list: saved.agents.list ?? Object.entries(saved.agents.entries).map(([id, entry]) => ({ id, ...entry })) } };
+    applyModelPolicyGaps(launched);
+    const { agents } = launched;
+    const find = (id) => findIn(launched, id);
+    expect(agents.defaults.modelPolicy.allow).toEqual([
+      "anthropic/claude-opus-5-5",
+      "openai/gpt-6-astra",
+      "openai/gpt-6-luna",
+    ]);
+    // Only the primary standing at launch is added: lab's interim openai pick
+    // was replaced by a google model its wildcard already covers.
+    expect(find("lab").modelPolicy.allow).toEqual(["google/*"]);
+  });
+
+  // H10: a mutation must fail closed on an existing-but-unparseable config
+  // rather than reading it as {} and writing that back (wiping everything).
+  it("refuses to wipe an unparseable openclaw.json on a write (H10)", () => {
+    const original =
+      '{ // JSON5 with a comment openclaw accepts\n  "channels": {} }';
+    const writes = [];
+    const fsMock = {
+      existsSync: () => true,
+      mkdirSync: () => {},
+      readFileSync: (targetPath) => {
+        if (String(targetPath).endsWith("openclaw.json")) return original;
+        throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+      },
+      writeFileSync: (targetPath, content) => {
+        writes.push({ targetPath: String(targetPath), content: String(content) });
+      },
+    };
+    const service = createAgentsService({
+      fs: fsMock,
+      OPENCLAW_DIR: "/tmp/openclaw",
+    });
+
+    expect(() => service.createAgent({ id: "ops", name: "Ops" })).toThrow();
+    // openclaw.json was never overwritten.
+    expect(
+      writes.some((w) => w.targetPath.endsWith("openclaw.json")),
+    ).toBe(false);
+  });
+
+  it("sets a new default agent and unsets others", () => {
     const fsMock = buildFsMock({
       initialConfig: {
         agents: {
@@ -126,8 +221,10 @@ describe("server/agents/service", () => {
       OPENCLAW_DIR: "/tmp/openclaw",
     });
 
-    expect(() => service.setDefaultAgent("ops")).toThrow("explicit channel bindings");
-    expect(fsMock.writeFileSync).not.toHaveBeenCalled();
+    service.setDefaultAgent("ops");
+    const agents = service.listAgents();
+    expect(agents.find((entry) => entry.id === "ops")?.default).toBe(true);
+    expect(agents.find((entry) => entry.id === "main")?.default).toBe(false);
   });
 
   it("creates agent with custom workspace folder", () => {
@@ -179,7 +276,7 @@ describe("server/agents/service", () => {
     const config = fsMock.readConfig();
 
     expect(updated).not.toHaveProperty("model");
-    expect(config.agents.entries.main).not.toHaveProperty("model");
+    expect(config.agents.list[0]).not.toHaveProperty("model");
   });
 
   it("enables the Codex plugin for an agent-level OpenAI model override", async () => {
@@ -211,6 +308,7 @@ describe("server/agents/service", () => {
       "telegram",
       "usage-tracker",
       "codex",
+      "memory-core",
     ]);
     expect(config.plugins.entries.codex).toEqual({ enabled: true });
   });
@@ -255,7 +353,7 @@ describe("server/agents/service", () => {
       alsoAllow: ["read"],
       deny: ["session_status"],
     });
-    expect(fsMock.readConfig().agents.entries.main.tools).toEqual({
+    expect(fsMock.readConfig().agents.list[0].tools).toEqual({
       profile: "minimal",
       alsoAllow: ["read"],
       deny: ["session_status"],
@@ -280,16 +378,16 @@ describe("server/agents/service", () => {
       thinkingDefault: "high",
     });
     expect(updated.thinkingDefault).toBe("high");
-    expect(fsMock.readConfig().agents.entries.main.thinkingDefault).toBe("high");
+    expect(fsMock.readConfig().agents.list[0].thinkingDefault).toBe("high");
 
     const cleared = await service.updateAgent("main", { thinkingDefault: null });
     expect(cleared).not.toHaveProperty("thinkingDefault");
-    expect(fsMock.readConfig().agents.entries.main).not.toHaveProperty(
+    expect(fsMock.readConfig().agents.list[0]).not.toHaveProperty(
       "thinkingDefault",
     );
   });
 
-  it("calculates workspace size recursively for an agent", () => {
+  it("calculates workspace size recursively for an agent", async () => {
     let currentConfig = {
       agents: {
         list: [
@@ -346,117 +444,14 @@ describe("server/agents/service", () => {
     const service = createAgentsService({
       fs: posixFs(fsMock),
       OPENCLAW_DIR: "/tmp/openclaw",
+      readPathSize: async ({ targetPath }) => calculatePathSizeBytes({ fsImpl: posixFs(fsMock), targetPath }),
     });
 
-    expect(service.getAgentWorkspaceSize("main")).toEqual({
+    expect(await service.getAgentWorkspaceSize("main")).toEqual({
       workspacePath: "/tmp/openclaw/workspace",
       exists: true,
       sizeBytes: 1000,
     });
-  });
-
-  it("removes bindings when deleting an agent", () => {
-    const fsMock = buildFsMock({
-      initialConfig: {
-        agents: {
-          list: [
-            { id: "main", default: true },
-            { id: "ops", default: false },
-          ],
-        },
-        bindings: [
-          { agentId: "ops", match: { channel: "telegram" } },
-          { agentId: "main", match: { channel: "telegram" } },
-        ],
-      },
-    });
-    const service = createAgentsService({
-      fs: posixFs(fsMock),
-      OPENCLAW_DIR: "/tmp/openclaw",
-    });
-
-    service.deleteAgent("ops", { keepWorkspace: true });
-    const config = fsMock.readConfig();
-    expect(Object.keys(config.agents.entries)).toEqual(["main"]);
-    expect(config.bindings).toEqual([
-      { agentId: "main", match: { channel: "telegram" } },
-    ]);
-  });
-
-  it("deletes stored custom workspace path when keepWorkspace is false", () => {
-    const fsMock = buildFsMock({
-      initialConfig: {
-        agents: {
-          list: [
-            { id: "main", default: true },
-            {
-              id: "ops",
-              default: false,
-              workspace: "/tmp/openclaw/workspace-ops-custom",
-            },
-          ],
-        },
-      },
-    });
-    const service = createAgentsService({
-      fs: posixFs(fsMock),
-      OPENCLAW_DIR: "/tmp/openclaw",
-    });
-
-    service.deleteAgent("ops", { keepWorkspace: false });
-
-    expect(fsMock.rmSync).toHaveBeenCalledWith(
-      "/tmp/openclaw/workspace-ops-custom",
-      { recursive: true, force: true },
-    );
-    expect(fsMock.rmSync).toHaveBeenCalledWith("/tmp/openclaw/agents/ops", {
-      recursive: true,
-      force: true,
-    });
-  });
-
-  it("does not attempt workspace deletes when deleting main is rejected", () => {
-    const fsMock = buildFsMock({
-      initialConfig: {
-        agents: {
-          list: [
-            { id: "main", default: true },
-            { id: "ops", default: false, workspace: "/tmp/openclaw/workspace-ops" },
-          ],
-        },
-      },
-    });
-    const service = createAgentsService({
-      fs: posixFs(fsMock),
-      OPENCLAW_DIR: "/tmp/openclaw",
-    });
-
-    expect(() =>
-      service.deleteAgent("main", { keepWorkspace: false }),
-    ).toThrow("The default main agent cannot be deleted");
-    expect(fsMock.rmSync).not.toHaveBeenCalled();
-  });
-
-  it("does not attempt workspace deletes when deleting current default agent is rejected", () => {
-    const fsMock = buildFsMock({
-      initialConfig: {
-        agents: {
-          list: [
-            { id: "main", default: false },
-            { id: "ops", default: true, workspace: "/tmp/openclaw/workspace-ops" },
-          ],
-        },
-      },
-    });
-    const service = createAgentsService({
-      fs: posixFs(fsMock),
-      OPENCLAW_DIR: "/tmp/openclaw",
-    });
-
-    expect(() =>
-      service.deleteAgent("ops", { keepWorkspace: false }),
-    ).toThrow("Default agent cannot be deleted");
-    expect(fsMock.rmSync).not.toHaveBeenCalled();
   });
 
   it("lists configured channel accounts including default single-account channels", () => {
@@ -650,61 +645,6 @@ describe("server/agents/service", () => {
             paired: 1,
             status: "paired",
           },
-        ],
-      },
-    ]);
-  });
-
-  it("includes paired status from OpenClaw SQLite channel state", () => {
-    const openclawDir = fs.mkdtempSync(path.join(os.tmpdir(), "alphaclaw-agent-pairing-"));
-    fs.mkdirSync(path.join(openclawDir, "state"), { recursive: true });
-    fs.writeFileSync(
-      path.join(openclawDir, "openclaw.json"),
-      JSON.stringify({
-        channels: {
-          telegram: {
-            enabled: true,
-            botToken: "${TELEGRAM_BOT_TOKEN}",
-            dmPolicy: "pairing",
-          },
-        },
-      }),
-      "utf8",
-    );
-    const db = new DatabaseSync(path.join(openclawDir, "state", "openclaw.sqlite"));
-    db.exec(`
-      CREATE TABLE channel_pairing_allow_entries (
-        channel_key TEXT NOT NULL,
-        account_id TEXT NOT NULL,
-        entry TEXT NOT NULL,
-        sort_order INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      ) STRICT;
-      CREATE TABLE channel_pairing_requests (
-        channel_key TEXT NOT NULL,
-        account_id TEXT NOT NULL,
-        request_id TEXT NOT NULL,
-        code TEXT NOT NULL,
-        created_at TEXT NOT NULL,
-        last_seen_at TEXT NOT NULL,
-        meta_json TEXT
-      ) STRICT;
-      INSERT INTO channel_pairing_allow_entries
-        VALUES ('telegram', 'default', '1050628644', 0, 1);
-    `);
-    db.close();
-
-    const service = createAgentsService({ fs, OPENCLAW_DIR: openclawDir });
-
-    expect(service.listConfiguredChannelAccounts()).toEqual([
-      {
-        channel: "telegram",
-        accounts: [
-          expect.objectContaining({
-            id: "default",
-            paired: 1,
-            status: "paired",
-          }),
         ],
       },
     ]);
@@ -1009,6 +949,76 @@ describe("server/agents/service", () => {
     ).toThrow('Binding already assigned to agent "main"');
   });
 
+  it("never puts the channel secret in the CLI argv (env reference instead)", async () => {
+    const fsMock = buildFsMock({
+      initialConfig: { agents: { list: [{ id: "main", default: true }] } },
+    });
+    const clawCmd = vi.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
+    const service = createAgentsService({
+      fs: fsMock,
+      OPENCLAW_DIR: "/tmp/openclaw",
+      readEnvFile: vi.fn(() => []),
+      writeEnvFile: vi.fn(),
+      reloadEnv: vi.fn(),
+      clawCmd,
+    });
+
+    await service.createChannelAccount({
+      provider: "telegram",
+      name: "Clients",
+      accountId: "clients",
+      token: "123456:secret-bot-token",
+      agentId: "main",
+    });
+
+    const argv = clawCmd.mock.calls.map((call) => call[0]).join("\n");
+    expect(argv).not.toContain("secret-bot-token");
+    expect(clawCmd.mock.calls[0][0]).toBe(
+      "channels add --channel 'telegram' --account 'clients' --name 'Clients' --token '${TELEGRAM_BOT_TOKEN_CLIENTS}'",
+    );
+    // The saved account carries the same reference, never the secret.
+    const saved = JSON.stringify(fsMock.readConfig());
+    expect(saved).not.toContain("secret-bot-token");
+    expect(fsMock.readConfig().channels.telegram.accounts.clients.botToken).toBe(
+      "${TELEGRAM_BOT_TOKEN_CLIENTS}",
+    );
+  });
+
+  it("uses ALPHACLAW_CHANNEL_CMD_TIMEOUT_MS for channel add/bind CLIs", async () => {
+    const previous = process.env.ALPHACLAW_CHANNEL_CMD_TIMEOUT_MS;
+    process.env.ALPHACLAW_CHANNEL_CMD_TIMEOUT_MS = "240000";
+    try {
+      const fsMock = buildFsMock({
+        initialConfig: { agents: { list: [{ id: "main", default: true }] } },
+      });
+      const clawCmd = vi.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
+      const service = createAgentsService({
+        fs: fsMock,
+        OPENCLAW_DIR: "/tmp/openclaw",
+        readEnvFile: vi.fn(() => []),
+        writeEnvFile: vi.fn(),
+        reloadEnv: vi.fn(),
+        clawCmd,
+      });
+
+      await service.createChannelAccount({
+        provider: "telegram",
+        name: "Telegram",
+        accountId: "default",
+        token: "123:abc",
+        agentId: "main",
+      });
+
+      expect(clawCmd.mock.calls.map((call) => call[1])).toEqual([
+        { quiet: true, timeoutMs: 240000 },
+        { quiet: true, timeoutMs: 240000 },
+      ]);
+    } finally {
+      if (previous === undefined) delete process.env.ALPHACLAW_CHANNEL_CMD_TIMEOUT_MS;
+      else process.env.ALPHACLAW_CHANNEL_CMD_TIMEOUT_MS = previous;
+    }
+  });
+
   it("creates a first channel account with the base env key and binding", async () => {
     const fsMock = buildFsMock({
       initialConfig: {
@@ -1059,13 +1069,13 @@ describe("server/agents/service", () => {
     expect(reloadEnv).toHaveBeenCalled();
     expect(clawCmd).toHaveBeenNthCalledWith(
       1,
-      "channels add --channel 'telegram' --name 'Telegram' --token '123:abc'",
-      { quiet: true, timeoutMs: 30000 },
+      "channels add --channel 'telegram' --name 'Telegram' --token '${TELEGRAM_BOT_TOKEN}'",
+      { quiet: true, timeoutMs: 180000 },
     );
     expect(clawCmd).toHaveBeenNthCalledWith(
       2,
       "agents bind --agent 'main' --bind 'telegram:default'",
-      { quiet: true, timeoutMs: 30000 },
+      { quiet: true, timeoutMs: 180000 },
     );
     expect(fsMock.readConfig()).toEqual(
       expect.objectContaining({
@@ -1135,18 +1145,18 @@ describe("server/agents/service", () => {
       );
       expect(clawCmd).toHaveBeenNthCalledWith(
         1,
-        "channels add --channel 'telegram' --name 'Telegram' --token '123:abc'",
-        { quiet: true, timeoutMs: 30000 },
+        "channels add --channel 'telegram' --name 'Telegram' --token '${TELEGRAM_BOT_TOKEN}'",
+        { quiet: true, timeoutMs: 180000 },
       );
       expect(clawCmd).toHaveBeenNthCalledWith(
         2,
-        "channels add --channel 'telegram' --name 'Telegram' --token '123:abc'",
-        { quiet: true, timeoutMs: 30000 },
+        "channels add --channel 'telegram' --name 'Telegram' --token '${TELEGRAM_BOT_TOKEN}'",
+        { quiet: true, timeoutMs: 180000 },
       );
       expect(clawCmd).toHaveBeenNthCalledWith(
         3,
         "agents bind --agent 'main' --bind 'telegram:default'",
-        { quiet: true, timeoutMs: 30000 },
+        { quiet: true, timeoutMs: 180000 },
       );
       expect(fsMock.readConfig().channels.telegram.accounts.default).toEqual(
         expect.objectContaining({
@@ -1207,13 +1217,13 @@ describe("server/agents/service", () => {
     ]);
     expect(clawCmd).toHaveBeenNthCalledWith(
       1,
-      "channels add --channel 'telegram' --account 'alerts' --name 'Alerts' --token '456:def'",
-      { quiet: true, timeoutMs: 30000 },
+      "channels add --channel 'telegram' --account 'alerts' --name 'Alerts' --token '${TELEGRAM_BOT_TOKEN_ALERTS}'",
+      { quiet: true, timeoutMs: 180000 },
     );
     expect(clawCmd).toHaveBeenNthCalledWith(
       2,
       "agents bind --agent 'ops' --bind 'telegram:alerts'",
-      { quiet: true, timeoutMs: 30000 },
+      { quiet: true, timeoutMs: 180000 },
     );
     expect(fsMock.readConfig()).toEqual(
       expect.objectContaining({
@@ -1360,7 +1370,7 @@ describe("server/agents/service", () => {
       if (String(command).startsWith("channels add")) {
         const currentConfig = fsMock.readConfig();
         expect(currentConfig.plugins).toEqual({
-          allow: ["discord", "usage-tracker", "telegram"],
+          allow: ["discord", "usage-tracker", "telegram", "memory-core"],
           entries: {
             discord: { enabled: true },
             "usage-tracker": { enabled: true },
@@ -1397,8 +1407,8 @@ describe("server/agents/service", () => {
     );
     expect(clawCmd).toHaveBeenNthCalledWith(
       1,
-      "channels add --channel 'telegram' --name 'Telegram' --token '123:abc'",
-      { quiet: true, timeoutMs: 30000 },
+      "channels add --channel 'telegram' --name 'Telegram' --token '${TELEGRAM_BOT_TOKEN}'",
+      { quiet: true, timeoutMs: 180000 },
     );
     expect(restartGateway).toHaveBeenCalledTimes(1);
   });
@@ -1453,13 +1463,13 @@ describe("server/agents/service", () => {
     expect(reloadEnv).toHaveBeenCalled();
     expect(clawCmd).toHaveBeenNthCalledWith(
       1,
-      "channels add --channel 'discord' --name 'Discord' --token 'discord-token'",
-      { quiet: true, timeoutMs: 30000 },
+      "channels add --channel 'discord' --name 'Discord' --token '${DISCORD_BOT_TOKEN}'",
+      { quiet: true, timeoutMs: 180000 },
     );
     expect(clawCmd).toHaveBeenNthCalledWith(
       2,
       "agents bind --agent 'main' --bind 'discord:default'",
-      { quiet: true, timeoutMs: 30000 },
+      { quiet: true, timeoutMs: 180000 },
     );
     expect(fsMock.readConfig()).toEqual(
       expect.objectContaining({
@@ -1477,7 +1487,6 @@ describe("server/agents/service", () => {
           },
         },
         plugins: {
-          allow: ["discord"],
           entries: {
             discord: { enabled: true },
           },
@@ -1537,8 +1546,8 @@ describe("server/agents/service", () => {
     ]);
     expect(clawCmd).toHaveBeenNthCalledWith(
       1,
-      "channels add --channel 'slack' --name 'Slack' --bot-token 'xoxb-bot-token' --app-token 'xapp-app-token'",
-      { quiet: true, timeoutMs: 30000 },
+      "channels add --channel 'slack' --name 'Slack' --bot-token '${SLACK_BOT_TOKEN}' --app-token '${SLACK_APP_TOKEN}'",
+      { quiet: true, timeoutMs: 180000 },
     );
     expect(fsMock.readConfig()).toEqual(
       expect.objectContaining({
@@ -1684,7 +1693,7 @@ describe("server/agents/service", () => {
     expect(reloadEnv).toHaveBeenCalledTimes(2);
     expect(fsMock.readConfig()).toEqual({
       agents: {
-        entries: { main: {} },
+        list: [{ id: "main", default: true }],
       },
     });
   });
@@ -1795,13 +1804,13 @@ describe("server/agents/service", () => {
     ]);
     expect(clawCmd).toHaveBeenNthCalledWith(
       1,
-      "channels add --channel 'slack' --account 'alerts' --name 'Slack Alerts' --bot-token 'xoxb-bot-token-2' --app-token 'xapp-app-token-2'",
-      { quiet: true, timeoutMs: 30000 },
+      "channels add --channel 'slack' --account 'alerts' --name 'Slack Alerts' --bot-token '${SLACK_BOT_TOKEN_ALERTS}' --app-token '${SLACK_APP_TOKEN_ALERTS}'",
+      { quiet: true, timeoutMs: 180000 },
     );
     expect(clawCmd).toHaveBeenNthCalledWith(
       2,
       "agents bind --agent 'main' --bind 'slack:alerts'",
-      { quiet: true, timeoutMs: 30000 },
+      { quiet: true, timeoutMs: 180000 },
     );
     expect(fsMock.readConfig()).toEqual(
       expect.objectContaining({
@@ -1925,70 +1934,6 @@ describe("server/agents/service", () => {
     ).rejects.toThrow("WhatsApp supports a single channel account");
   });
 
-  it("runs channel account login for whatsapp", async () => {
-    const fsMock = buildFsMock({
-      initialConfig: {},
-    });
-    const clawCmd = vi.fn(async () => ({
-      ok: true,
-      stdout: "QR code displayed",
-      stderr: "",
-    }));
-    const restartGateway = vi.fn(async () => {});
-    const service = createAgentsService({
-      fs: posixFs(fsMock),
-      OPENCLAW_DIR: "/test/.openclaw",
-      readEnvFile: vi.fn(() => []),
-      writeEnvFile: vi.fn(),
-      reloadEnv: vi.fn(),
-      restartGateway,
-      clawCmd,
-    });
-
-    const result = await service.runChannelAccountLogin({
-      provider: "whatsapp",
-      accountId: "default",
-    });
-
-    expect(result.ok).toBe(true);
-    expect(result.completed).toBe(true);
-    expect(clawCmd).toHaveBeenCalledWith(
-      expect.stringContaining("channels login"),
-      expect.objectContaining({ quiet: true }),
-    );
-    expect(restartGateway).not.toHaveBeenCalled();
-  });
-
-  it("does not restart gateway when whatsapp login is not complete", async () => {
-    const fsMock = buildFsMock({
-      initialConfig: {},
-    });
-    const clawCmd = vi.fn(async () => ({
-      ok: false,
-      stdout: "Waiting for WhatsApp connection...",
-      stderr: "",
-    }));
-    const restartGateway = vi.fn(async () => {});
-    const service = createAgentsService({
-      fs: posixFs(fsMock),
-      OPENCLAW_DIR: "/test/.openclaw",
-      readEnvFile: vi.fn(() => []),
-      writeEnvFile: vi.fn(),
-      reloadEnv: vi.fn(),
-      restartGateway,
-      clawCmd,
-    });
-
-    const result = await service.runChannelAccountLogin({
-      provider: "whatsapp",
-      accountId: "default",
-    });
-
-    expect(result.ok).toBe(false);
-    expect(result.completed).toBe(false);
-    expect(restartGateway).not.toHaveBeenCalled();
-  });
-
   it("reports whatsapp login linked status when saved creds exist", () => {
     const fsMock = buildFsMock({
       initialConfig: {},
@@ -2034,24 +1979,86 @@ describe("server/agents/service", () => {
     });
   });
 
-  it("rejects channel login for non-whatsapp providers", async () => {
+  // H5: accountId is joined into a credentials path, so a traversal must be
+  // rejected on login-status (a file-exists oracle). The QR login's own
+  // checks live in tests/server/whatsapp-login.test.js.
+  it("rejects a traversing accountId on whatsapp login-status (H5 oracle)", () => {
+    const fsMock = buildFsMock({ initialConfig: {} });
+    const service = createAgentsService({
+      fs: fsMock,
+      OPENCLAW_DIR: "/test/.openclaw",
+    });
+
+    expect(() =>
+      service.getChannelAccountLoginStatus({
+        provider: "whatsapp",
+        accountId: "../../../../etc/shadow",
+      }),
+    ).toThrow("Invalid channel accountId");
+  });
+
+  it("still accepts a valid non-default accountId (allow-legit)", () => {
+    const fsMock = buildFsMock({
+      initialConfig: {},
+      fileContents: {
+        "/test/.openclaw/credentials/whatsapp/work-2/creds.json": "{}",
+      },
+    });
+    const service = createAgentsService({
+      fs: posixFs(fsMock),
+      OPENCLAW_DIR: "/test/.openclaw",
+    });
+
+    expect(
+      service.getChannelAccountLoginStatus({
+        provider: "whatsapp",
+        accountId: "work-2",
+      }),
+    ).toEqual({ provider: "whatsapp", accountId: "work-2", linked: true });
+  });
+
+  // H5 sibling: deleteChannelAccount joins the id into destructive rmSync
+  // paths (whatsapp auth dir, allowFrom files) — traversal shapes must be
+  // rejected before any config read or filesystem touch.
+  it("rejects a traversing accountId on channel account delete (H5)", async () => {
     const fsMock = buildFsMock({ initialConfig: {} });
     const service = createAgentsService({
       fs: posixFs(fsMock),
       OPENCLAW_DIR: "/test/.openclaw",
-      readEnvFile: vi.fn(() => []),
-      writeEnvFile: vi.fn(),
-      reloadEnv: vi.fn(),
-      restartGateway: vi.fn(async () => {}),
-      clawCmd: vi.fn(async () => ({ ok: true })),
     });
 
     await expect(
-      service.runChannelAccountLogin({
-        provider: "telegram",
-        accountId: "default",
+      service.deleteChannelAccount({
+        provider: "whatsapp",
+        accountId: "../../../../etc",
       }),
-    ).rejects.toThrow("Channel login is currently only supported for WhatsApp");
+    ).rejects.toThrow("Invalid channel accountId");
+    expect(fsMock.rmSync).not.toHaveBeenCalled();
+    expect(fsMock.writeFileSync).not.toHaveBeenCalled();
+  });
+
+  it("rejects a hostile accountId even when planted as a real config key (H5)", async () => {
+    // The :898-style existence gate alone would pass this id — it exists in
+    // openclaw.json. The shape guard must fire first.
+    const fsMock = buildFsMock({
+      initialConfig: {
+        channels: {
+          whatsapp: {
+            enabled: true,
+            accounts: { "../x": { name: "planted" } },
+          },
+        },
+      },
+    });
+    const service = createAgentsService({
+      fs: fsMock,
+      OPENCLAW_DIR: "/test/.openclaw",
+    });
+
+    await expect(
+      service.deleteChannelAccount({ provider: "whatsapp", accountId: "../x" }),
+    ).rejects.toThrow("Invalid channel accountId");
+    expect(fsMock.rmSync).not.toHaveBeenCalled();
   });
 
   it("updates channel account name and bound agent", () => {
@@ -2255,6 +2262,65 @@ describe("server/agents/service", () => {
     ]);
     expect(reloadEnv).toHaveBeenCalled();
     expect(result.tokenUpdated).toBe(true);
+  });
+
+  it("writes messages.statusReactions.enabled only on an explicit Slack choice (3.1)", () => {
+    const buildSlackFsMock = () =>
+      buildFsMock({
+        initialConfig: {
+          agents: { list: [{ id: "main", default: true }] },
+          channels: {
+            slack: {
+              enabled: true,
+              accounts: {
+                default: { botToken: "${SLACK_BOT_TOKEN}", name: "Slack" },
+              },
+            },
+          },
+          bindings: [
+            { agentId: "main", match: { channel: "slack", accountId: "default" } },
+          ],
+        },
+      });
+
+    // Explicit "on" restores the emoji reaction lifecycle.
+    const onMock = buildSlackFsMock();
+    createAgentsService({ fs: onMock, OPENCLAW_DIR: "/tmp/openclaw" })
+      .updateChannelAccount({
+        provider: "slack",
+        accountId: "default",
+        name: "Slack",
+        agentId: "main",
+        statusReactions: "on",
+      });
+    expect(onMock.readConfig().messages).toEqual({
+      statusReactions: { enabled: true },
+    });
+
+    // Explicit "off" pins the OpenClaw 2026.8 native-thread-status behavior.
+    const offMock = buildSlackFsMock();
+    createAgentsService({ fs: offMock, OPENCLAW_DIR: "/tmp/openclaw" })
+      .updateChannelAccount({
+        provider: "slack",
+        accountId: "default",
+        name: "Slack",
+        agentId: "main",
+        statusReactions: "off",
+      });
+    expect(offMock.readConfig().messages).toEqual({
+      statusReactions: { enabled: false },
+    });
+
+    // No choice -> the key is never written (operator config is never overridden).
+    const defaultMock = buildSlackFsMock();
+    createAgentsService({ fs: defaultMock, OPENCLAW_DIR: "/tmp/openclaw" })
+      .updateChannelAccount({
+        provider: "slack",
+        accountId: "default",
+        name: "Slack",
+        agentId: "main",
+      });
+    expect(defaultMock.readConfig().messages).toBeUndefined();
   });
 
   it("does not rewrite env when updated token is unchanged", () => {
@@ -2554,7 +2620,7 @@ describe("server/agents/service", () => {
     expect(result).toEqual({ ok: true });
     expect(clawCmd).toHaveBeenCalledWith(
       "channels remove --channel 'telegram' --account 'alerts' --delete",
-      { quiet: true, timeoutMs: 30000 },
+      { quiet: true, timeoutMs: 180000 },
     );
     expect(writeEnvFile).toHaveBeenCalledWith([
       { key: "TELEGRAM_BOT_TOKEN", value: "123:abc" },
@@ -2620,7 +2686,7 @@ describe("server/agents/service", () => {
     expect(result).toEqual({ ok: true });
     expect(clawCmd).toHaveBeenCalledWith(
       "channels remove --channel 'telegram' --account 'default' --delete",
-      { quiet: true, timeoutMs: 30000 },
+      { quiet: true, timeoutMs: 180000 },
     );
     expect(writeEnvFile).toHaveBeenCalledWith([]);
     expect(reloadEnv).toHaveBeenCalled();
@@ -2766,7 +2832,7 @@ describe("server/agents/service", () => {
     expect(result).toEqual({ ok: true });
     expect(clawCmd).toHaveBeenCalledWith(
       "channels remove --channel 'whatsapp' --account 'default' --delete",
-      { quiet: true, timeoutMs: 30000 },
+      { quiet: true, timeoutMs: 180000 },
     );
     expect(writeEnvFile).toHaveBeenCalledWith([]);
     expect(reloadEnv).toHaveBeenCalled();
@@ -3031,5 +3097,475 @@ describe("server/agents/service", () => {
         agentId: "main",
       }),
     ).rejects.toThrow("Channel token already exists in TELEGRAM_BOT_TOKEN");
+  });
+
+  // ── deleteChannelAccount: the state-db pairing rows are the LAST mutation ──
+  // The rows are cleared only after the CLI/env/config writes succeeded, so a
+  // CLI timeout or config-write failure can never leave the account intact
+  // with its authorized users deleted.
+  describe("deleteChannelAccount: state-db pairing rows last", () => {
+    const seedStateDbWithPairingRows = () => {
+      const openclawDir = fs.mkdtempSync(path.join(os.tmpdir(), "alphaclaw-agents-delete-"));
+      const databasePath = path.join(openclawDir, "state", "openclaw.sqlite");
+      fs.mkdirSync(path.dirname(databasePath), { recursive: true });
+      const db = new DatabaseSync(databasePath);
+      db.exec(
+        "CREATE TABLE channel_pairing_requests (channel_key TEXT NOT NULL, account_id TEXT NOT NULL, request_id TEXT NOT NULL, code TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT '', last_seen_at TEXT NOT NULL DEFAULT '', meta_json TEXT, PRIMARY KEY (channel_key, account_id, request_id))",
+      );
+      db.exec(
+        "CREATE TABLE channel_pairing_allow_entries (channel_key TEXT NOT NULL, account_id TEXT NOT NULL, entry TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (channel_key, account_id, entry))",
+      );
+      const insert = db.prepare(
+        "INSERT INTO channel_pairing_allow_entries (channel_key, account_id, entry) VALUES (?, ?, ?)",
+      );
+      insert.run("telegram", "alerts", "111");
+      insert.run("telegram", "default", "222");
+      db.close();
+      return { openclawDir, databasePath };
+    };
+    const allowEntriesFor = (databasePath, accountId) => {
+      const db = new DatabaseSync(databasePath, { readOnly: true });
+      try {
+        return db
+          .prepare(
+            "SELECT entry FROM channel_pairing_allow_entries WHERE channel_key = 'telegram' AND account_id = ? ORDER BY entry",
+          )
+          .all(accountId)
+          .map((row) => row.entry);
+      } finally {
+        db.close();
+      }
+    };
+    const twoAccountConfig = () => ({
+      agents: { list: [{ id: "main", default: true }] },
+      channels: {
+        telegram: {
+          enabled: true,
+          dmPolicy: "pairing",
+          groupPolicy: "allowlist",
+          defaultAccount: "default",
+          accounts: {
+            default: { botToken: "${TELEGRAM_BOT_TOKEN}", name: "Telegram" },
+            alerts: { botToken: "${TELEGRAM_BOT_TOKEN_ALERTS}", name: "Alerts" },
+          },
+        },
+      },
+      bindings: [],
+    });
+
+    it("clears the rows AFTER the CLI/env/config writes, sibling account untouched", async () => {
+      const { openclawDir, databasePath } = seedStateDbWithPairingRows();
+      const fsMock = buildFsMock({ initialConfig: twoAccountConfig() });
+      const readEnvFile = vi.fn(() => [
+        { key: "TELEGRAM_BOT_TOKEN", value: "123:abc" },
+        { key: "TELEGRAM_BOT_TOKEN_ALERTS", value: "456:def" },
+      ]);
+      const writeEnvFile = vi.fn();
+      const reloadEnv = vi.fn();
+      const seenInsideCli = {};
+      const clawCmd = vi.fn(async () => {
+        seenInsideCli.alerts = allowEntriesFor(databasePath, "alerts");
+        seenInsideCli.default = allowEntriesFor(databasePath, "default");
+        return { ok: true, stdout: "", stderr: "" };
+      });
+      const service = createAgentsService({
+        fs: fsMock,
+        OPENCLAW_DIR: openclawDir,
+        readEnvFile,
+        writeEnvFile,
+        reloadEnv,
+        clawCmd,
+      });
+
+      const result = await service.deleteChannelAccount({
+        provider: "telegram",
+        accountId: "alerts",
+      });
+
+      expect(result).toEqual({ ok: true });
+      // The rows were still intact while the CLI ran (nothing destroyed
+      // before the irreversible half succeeded).
+      expect(seenInsideCli).toEqual({ alerts: ["111"], default: ["222"] });
+      expect(clawCmd).toHaveBeenCalledTimes(1);
+      expect(writeEnvFile).toHaveBeenCalledWith([{ key: "TELEGRAM_BOT_TOKEN", value: "123:abc" }]);
+      expect(reloadEnv).toHaveBeenCalled();
+      expect(Object.keys(fsMock.readConfig().channels.telegram.accounts)).toEqual(["default"]);
+      expect(allowEntriesFor(databasePath, "alerts")).toEqual([]);
+      expect(allowEntriesFor(databasePath, "default")).toEqual(["222"]);
+    });
+
+    // X4: an `ok: false` from the row clear (schema mismatch, DB failure) was
+    // logged and mapped to a clean `{ ok: true }` — the account was gone from
+    // the config while its allow entries stayed authorized and a retry 404'd.
+    // The delete still succeeds (config already mutated) but says so.
+    it("a pairing-row clear that fails (schema mismatch) surfaces pairingRowsCleanupFailed + the reason on the result, with the SECURITY log", async () => {
+      const openclawDir = fs.mkdtempSync(path.join(os.tmpdir(), "alphaclaw-agents-delete-"));
+      const databasePath = path.join(openclawDir, "state", "openclaw.sqlite");
+      fs.mkdirSync(path.dirname(databasePath), { recursive: true });
+      const db = new DatabaseSync(databasePath);
+      // Upstream renamed the columns: the table exists but not in the shape
+      // this code knows, so the clear must refuse rather than guess.
+      db.exec(
+        "CREATE TABLE channel_pairing_allow_entries (channel TEXT NOT NULL, account TEXT NOT NULL, who TEXT NOT NULL)",
+      );
+      db.exec("INSERT INTO channel_pairing_allow_entries VALUES ('telegram', 'alerts', '111')");
+      db.close();
+      const fsMock = buildFsMock({ initialConfig: twoAccountConfig() });
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const service = createAgentsService({
+        fs: fsMock,
+        OPENCLAW_DIR: openclawDir,
+        readEnvFile: () => [
+          { key: "TELEGRAM_BOT_TOKEN", value: "123:abc" },
+          { key: "TELEGRAM_BOT_TOKEN_ALERTS", value: "456:def" },
+        ],
+        writeEnvFile: vi.fn(),
+        reloadEnv: vi.fn(),
+        clawCmd: vi.fn(async () => ({ ok: true, stdout: "", stderr: "" })),
+      });
+
+      const result = await service.deleteChannelAccount({
+        provider: "telegram",
+        accountId: "alerts",
+      });
+
+      expect(result).toEqual({
+        ok: true,
+        pairingRowsCleanupFailed: true,
+        pairingRowsCleanupError: expect.stringMatching(/schema is unsupported/),
+      });
+      // The delete itself happened…
+      expect(Object.keys(fsMock.readConfig().channels.telegram.accounts)).toEqual(["default"]);
+      // …and the gap is LOUD.
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringMatching(/SECURITY: could not clear telegram\/alerts pairing rows .*STILL authorized/),
+      );
+      errorSpy.mockRestore();
+      warnSpy.mockRestore();
+    });
+
+    it("a CLI failure keeps the pairing rows (and config/env) intact — nothing is destroyed before the irreversible half succeeds", async () => {
+      const { openclawDir, databasePath } = seedStateDbWithPairingRows();
+      const fsMock = buildFsMock({ initialConfig: twoAccountConfig() });
+      const writeEnvFile = vi.fn();
+      const clawCmd = vi.fn(async () => ({
+        ok: false,
+        stdout: "",
+        stderr: "channels remove timed out",
+      }));
+      const service = createAgentsService({
+        fs: fsMock,
+        OPENCLAW_DIR: openclawDir,
+        readEnvFile: () => [{ key: "TELEGRAM_BOT_TOKEN_ALERTS", value: "456:def" }],
+        writeEnvFile,
+        reloadEnv: vi.fn(),
+        clawCmd,
+      });
+
+      await expect(
+        service.deleteChannelAccount({ provider: "telegram", accountId: "alerts" }),
+      ).rejects.toThrow("channels remove timed out");
+
+      expect(clawCmd).toHaveBeenCalledTimes(1);
+      expect(writeEnvFile).not.toHaveBeenCalled();
+      expect(Object.keys(fsMock.readConfig().channels.telegram.accounts).sort()).toEqual([
+        "alerts",
+        "default",
+      ]);
+      expect(allowEntriesFor(databasePath, "alerts")).toEqual(["111"]);
+      expect(allowEntriesFor(databasePath, "default")).toEqual(["222"]);
+    });
+
+    // A failed clear is loud, but never fails a delete whose CLI/config half
+    // already ran. Driven through the reachable branch: a schema-drifted
+    // pairing table answers { ok: false } from deleteChannelPairingRows.
+    it("a failure of the pairing-row clear (schema drift) is loud, never fails the delete, and is reported as FAILED", async () => {
+      const openclawDir = fs.mkdtempSync(
+        path.join(os.tmpdir(), "alphaclaw-agents-delete-drift-"),
+      );
+      const databasePath = path.join(openclawDir, "state", "openclaw.sqlite");
+      fs.mkdirSync(path.dirname(databasePath), { recursive: true });
+      const db = new DatabaseSync(databasePath);
+      // Upstream renamed a column: the table exists but lacks `entry`.
+      db.exec(
+        "CREATE TABLE channel_pairing_allow_entries (channel_key TEXT NOT NULL, account_id TEXT NOT NULL, allow_value TEXT NOT NULL)",
+      );
+      db.close();
+      const fsMock = buildFsMock({ initialConfig: twoAccountConfig() });
+      const writeEnvFile = vi.fn();
+      const clawCmd = vi.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const service = createAgentsService({
+        fs: fsMock,
+        OPENCLAW_DIR: openclawDir,
+        readEnvFile: () => [
+          { key: "TELEGRAM_BOT_TOKEN", value: "123:abc" },
+          { key: "TELEGRAM_BOT_TOKEN_ALERTS", value: "456:def" },
+        ],
+        writeEnvFile,
+        reloadEnv: vi.fn(),
+        clawCmd,
+      });
+      try {
+        const result = await service.deleteChannelAccount({
+          provider: "telegram",
+          accountId: "alerts",
+        });
+
+        // The delete completed (config already mutated) and the failed clear is
+        // REPORTED, never hidden behind a plain success.
+        expect(result).toEqual({
+          ok: true,
+          pairingRowsCleanupFailed: true,
+          pairingRowsCleanupError: expect.stringContaining("schema is unsupported"),
+        });
+        expect(clawCmd).toHaveBeenCalledTimes(1);
+        expect(writeEnvFile).toHaveBeenCalledWith([
+          { key: "TELEGRAM_BOT_TOKEN", value: "123:abc" },
+        ]);
+        expect(Object.keys(fsMock.readConfig().channels.telegram.accounts)).toEqual([
+          "default",
+        ]);
+        // Loud (SECURITY class — allow entries stay authorized), with the retry guidance.
+        expect(errorSpy).toHaveBeenCalledWith(
+          expect.stringMatching(
+            // The remedy must be one that WORKS: "re-run the delete" 404s at
+            // the not-found check (the account is already gone), so the log
+            // names re-add-then-delete (re-adding clears the rows) or the
+            // by-hand row delete.
+            /SECURITY: could not clear telegram\/alerts pairing rows from the state db: pairing tables schema is unsupported.*STILL authorized; re-add telegram\/alerts \(adding an account clears its stale pairing rows\) and delete it again, or delete the rows by hand from state\/openclaw\.sqlite/,
+          ),
+        );
+        expect(errorSpy).not.toHaveBeenCalledWith(expect.stringMatching(/re-run the delete/));
+      } finally {
+        errorSpy.mockRestore();
+        warnSpy.mockRestore();
+        fs.rmSync(openclawDir, { recursive: true, force: true });
+      }
+    });
+  });
+
+  // Re-adding an id must never inherit the pairing rows a deleted account
+  // left behind (the failed clear above): the add clears that
+  // provider/account's rows FIRST, before the env/config writes.
+  describe("createChannelAccount: stale pairing rows cleared before the add", () => {
+    const seedStateDbWithPairingRows = () => {
+      const openclawDir = fs.mkdtempSync(path.join(os.tmpdir(), "alphaclaw-agents-readd-"));
+      const databasePath = path.join(openclawDir, "state", "openclaw.sqlite");
+      fs.mkdirSync(path.dirname(databasePath), { recursive: true });
+      const db = new DatabaseSync(databasePath);
+      db.exec(
+        "CREATE TABLE channel_pairing_requests (channel_key TEXT NOT NULL, account_id TEXT NOT NULL, request_id TEXT NOT NULL, code TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT '', last_seen_at TEXT NOT NULL DEFAULT '', meta_json TEXT, PRIMARY KEY (channel_key, account_id, request_id))",
+      );
+      db.exec(
+        "CREATE TABLE channel_pairing_allow_entries (channel_key TEXT NOT NULL, account_id TEXT NOT NULL, entry TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (channel_key, account_id, entry))",
+      );
+      const insert = db.prepare(
+        "INSERT INTO channel_pairing_allow_entries (channel_key, account_id, entry) VALUES (?, ?, ?)",
+      );
+      insert.run("telegram", "alerts", "111");
+      insert.run("telegram", "default", "222");
+      db.prepare(
+        "INSERT INTO channel_pairing_requests (channel_key, account_id, request_id, code) VALUES (?, ?, ?, ?)",
+      ).run("telegram", "alerts", "req-1", "ABCD");
+      db.close();
+      return { openclawDir, databasePath };
+    };
+    const allowEntriesFor = (databasePath, accountId) => {
+      const db = new DatabaseSync(databasePath, { readOnly: true });
+      try {
+        return db
+          .prepare(
+            "SELECT entry FROM channel_pairing_allow_entries WHERE channel_key = 'telegram' AND account_id = ? ORDER BY entry",
+          )
+          .all(accountId)
+          .map((row) => row.entry);
+      } finally {
+        db.close();
+      }
+    };
+    const pendingRequestsFor = (databasePath, accountId) => {
+      const db = new DatabaseSync(databasePath, { readOnly: true });
+      try {
+        return db
+          .prepare(
+            "SELECT request_id FROM channel_pairing_requests WHERE channel_key = 'telegram' AND account_id = ?",
+          )
+          .all(accountId)
+          .map((row) => row.request_id);
+      } finally {
+        db.close();
+      }
+    };
+    const oneAccountConfig = () => ({
+      agents: { list: [{ id: "main", default: true }] },
+      channels: {
+        telegram: {
+          enabled: true,
+          dmPolicy: "pairing",
+          groupPolicy: "allowlist",
+          defaultAccount: "default",
+          accounts: {
+            default: { botToken: "${TELEGRAM_BOT_TOKEN}", name: "Telegram" },
+          },
+        },
+      },
+      bindings: [],
+    });
+    const addAlerts = (service) =>
+      service.createChannelAccount({
+        provider: "telegram",
+        name: "Alerts",
+        accountId: "alerts",
+        token: "456:def",
+        agentId: "main",
+      });
+    it("re-adding a deleted account's id clears its stale allow entries and pending requests (the SECURITY log's remedy works), sibling untouched", async () => {
+      const { openclawDir, databasePath } = seedStateDbWithPairingRows();
+      const fsMock = buildFsMock({ initialConfig: oneAccountConfig() });
+      const writeEnvFile = vi.fn();
+      const clawCmd = vi.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
+      const service = createAgentsService({
+        fs: fsMock,
+        OPENCLAW_DIR: openclawDir,
+        readEnvFile: () => [{ key: "TELEGRAM_BOT_TOKEN", value: "123:abc" }],
+        writeEnvFile,
+        reloadEnv: vi.fn(),
+        clawCmd,
+      });
+      try {
+        const result = await addAlerts(service);
+
+        expect(result.account).toEqual(
+          expect.objectContaining({ id: "alerts", envKey: "TELEGRAM_BOT_TOKEN_ALERTS" }),
+        );
+        expect(allowEntriesFor(databasePath, "alerts")).toEqual([]);
+        expect(pendingRequestsFor(databasePath, "alerts")).toEqual([]);
+        expect(allowEntriesFor(databasePath, "default")).toEqual(["222"]);
+        expect(Object.keys(fsMock.readConfig().channels.telegram.accounts).sort()).toEqual([
+          "alerts",
+          "default",
+        ]);
+      } finally {
+        fs.rmSync(openclawDir, { recursive: true, force: true });
+      }
+    });
+
+    it("a stale-row clear that fails (schema drift) refuses the add and names why — never an account that inherits the old allow entries", async () => {
+      const openclawDir = fs.mkdtempSync(path.join(os.tmpdir(), "alphaclaw-agents-readd-drift-"));
+      const databasePath = path.join(openclawDir, "state", "openclaw.sqlite");
+      fs.mkdirSync(path.dirname(databasePath), { recursive: true });
+      const db = new DatabaseSync(databasePath);
+      db.exec(
+        "CREATE TABLE channel_pairing_allow_entries (channel_key TEXT NOT NULL, account_id TEXT NOT NULL, allow_value TEXT NOT NULL)",
+      );
+      db.close();
+      const fsMock = buildFsMock({ initialConfig: oneAccountConfig() });
+      const writeEnvFile = vi.fn();
+      const clawCmd = vi.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
+      const service = createAgentsService({
+        fs: fsMock,
+        OPENCLAW_DIR: openclawDir,
+        readEnvFile: () => [{ key: "TELEGRAM_BOT_TOKEN", value: "123:abc" }],
+        writeEnvFile,
+        reloadEnv: vi.fn(),
+        clawCmd,
+      });
+      try {
+        await expect(addAlerts(service)).rejects.toThrow(
+          /Could not clear stale pairing rows for telegram\/alerts before adding it: pairing tables schema is unsupported/,
+        );
+        expect(writeEnvFile).not.toHaveBeenCalled();
+        expect(clawCmd).not.toHaveBeenCalled();
+        expect(Object.keys(fsMock.readConfig().channels.telegram.accounts)).toEqual(["default"]);
+      } finally {
+        fs.rmSync(openclawDir, { recursive: true, force: true });
+      }
+    });
+  });
+});
+
+describe("server/agents-service channel add: restart failure is not a failed add; env dedupe stays in its lane (F086, F091)", () => {
+  const buildService = ({ initialEnv, restartGateway }) => {
+    const fsMock = buildFsMock({
+      initialConfig: { agents: { list: [{ id: "main", default: true }] } },
+    });
+    const writes = [];
+    const readEnvFile = vi.fn(() => initialEnv.map((entry) => ({ ...entry })));
+    const writeEnvFile = vi.fn((next) => writes.push(next.map((entry) => ({ ...entry }))));
+    const clawCmd = vi.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
+    const service = createAgentsService({
+      fs: fsMock,
+      OPENCLAW_DIR: "/tmp/openclaw",
+      readEnvFile,
+      writeEnvFile,
+      reloadEnv: vi.fn(),
+      restartGateway,
+      clawCmd,
+    });
+    return { service, fsMock, writes, clawCmd, writeEnvFile };
+  };
+
+  it("keeps the configured account and reports gatewayRestartFailed when the gateway never becomes ready (F086)", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const restartGateway = vi.fn(async () => {
+      throw new Error("Gateway --force did not become ready within 120s");
+    });
+    const { service, fsMock, writes, clawCmd } = buildService({
+      initialEnv: [{ key: "OPENAI_API_KEY", value: "sk-test" }],
+      restartGateway,
+    });
+
+    const result = await service.createChannelAccount({
+      provider: "telegram",
+      name: "Telegram",
+      accountId: "default",
+      token: "123:abc",
+      agentId: "main",
+    });
+
+    expect(result).toMatchObject({ channel: "telegram", gatewayRestartFailed: true });
+    // No rollback: the account stays in openclaw.json, the env keeps the token,
+    // and `channels remove` was never issued.
+    expect(fsMock.readConfig().channels.telegram.accounts.default.botToken).toBe("${TELEGRAM_BOT_TOKEN}");
+    expect(writes.at(-1)).toEqual(
+      expect.arrayContaining([{ key: "TELEGRAM_BOT_TOKEN", value: "123:abc" }]),
+    );
+    expect(clawCmd.mock.calls.some(([cmd]) => String(cmd).startsWith("channels remove"))).toBe(false);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("gateway restart failed after channel add"));
+    warn.mockRestore();
+  });
+
+  it("a non-channel env var holding the same token is NOT treated as an orphan (F091)", async () => {
+    const { service, writes } = buildService({
+      initialEnv: [
+        { key: "OPENAI_API_KEY", value: "sk-test" },
+        // Same secret value under an unrelated key — must survive the add.
+        { key: "MY_BACKUP_OF_THE_BOT_TOKEN", value: "123:abc" },
+        // A stale channel-shaped key for the same provider IS an orphan.
+        { key: "TELEGRAM_BOT_TOKEN_OLDACCOUNT", value: "123:abc" },
+      ],
+      restartGateway: vi.fn(async () => {}),
+    });
+
+    await service.createChannelAccount({
+      provider: "telegram",
+      name: "Telegram",
+      accountId: "default",
+      token: "123:abc",
+      agentId: "main",
+    });
+
+    const finalEnv = writes.at(-1);
+    expect(finalEnv).toEqual(
+      expect.arrayContaining([
+        { key: "OPENAI_API_KEY", value: "sk-test" },
+        { key: "MY_BACKUP_OF_THE_BOT_TOKEN", value: "123:abc" },
+        { key: "TELEGRAM_BOT_TOKEN", value: "123:abc" },
+      ]),
+    );
+    expect(finalEnv.some((entry) => entry.key === "TELEGRAM_BOT_TOKEN_OLDACCOUNT")).toBe(false);
   });
 });

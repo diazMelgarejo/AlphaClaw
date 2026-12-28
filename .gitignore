@@ -1,4 +1,4 @@
-node_modules/
+node_modules
 .DS_Store
 .env
 .env.local
@@ -34,3 +34,15 @@ lib/public/css/vendor/
 # Superseded 2026-04-15 CLAUDE.md planning drafts — kept on disk for reference,
 # never committed. Unique content (§H Critique) lives in docs/wiki/12-critique-of-naive-plan.md
 2026-04-15-xCLAUDE-*.md
+.claude/worktrees/
+tests/container/artifacts/
+tests/live/artifacts/
+
+# QA working artifacts (reports/screenshots) stay local; the pregate policy
+# (/ship's CI carry) is committed
+.gstack/*
+!.gstack/land-check.json
+!.gstack/pregate.json
+
+# CI test inventory (scripts/ci/test-inventory.mjs)
+test-reports/

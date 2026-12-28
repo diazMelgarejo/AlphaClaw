@@ -41,6 +41,23 @@ describe("frontend/model-catalog", () => {
     ).toBe("anthropic/claude-opus-5-5");
   });
 
+  it("keeps Claude Opus 5.5 as default onboarding model even when Opus 5.6 is in the catalog", async () => {
+    const { getInitialOnboardingModelKey } = await import(
+      "../../lib/public/js/lib/model-catalog.js"
+    );
+
+    expect(
+      getInitialOnboardingModelKey({
+        catalog: [
+          { key: "openai-codex/gpt-5.4", label: "GPT-5.4" },
+          { key: "openai/gpt-6.1-sol", label: "GPT-6.1 Sol" },
+          { key: "anthropic/claude-opus-5-6", label: "Claude Opus 5.6" },
+          { key: "anthropic/claude-opus-5-5", label: "Opus 5.5" },
+        ],
+      }),
+    ).toBe("anthropic/claude-opus-5-5");
+  });
+
   it("falls back to the first featured model when Opus 5.5 is unavailable", async () => {
     const { getInitialOnboardingModelKey } = await import(
       "../../lib/public/js/lib/model-catalog.js"
@@ -68,13 +85,9 @@ describe("frontend/model-catalog", () => {
 
   it("forces a real fetch when preloading the onboarding model catalog", async () => {
     vi.resetModules();
-    global.fetch = vi.fn().mockResolvedValue({
-      status: 200,
-      ok: true,
-      json: async () => ({
-        models: [{ key: "openai/gpt-5.4", label: "GPT-5.4" }],
-      }),
-    });
+    global.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      models: [{ key: "openai/gpt-5.4", label: "GPT-5.4" }],
+    }), { status: 200 }));
 
     const {
       getCached,
@@ -101,5 +114,65 @@ describe("frontend/model-catalog", () => {
       models: [{ key: "openai/gpt-5.4", label: "GPT-5.4" }],
     });
     expect(getCached(kModelCatalogCacheKey)).toEqual(result);
+  });
+
+  describe("resolveOnboardingModelDefault (GPT-5.6 defaults)", () => {
+    const load = () => import("../../lib/public/js/lib/model-catalog.js");
+    const withGpt56 = [
+      { key: "openai/gpt-5.6" },
+      { key: "openai/gpt-5.6-sol" },
+      { key: "anthropic/claude-opus-4-8" },
+    ];
+
+    it("defaults a fresh API-key OpenAI setup to the gpt-5.6 alias when listed", async () => {
+      const { resolveOnboardingModelDefault } = await load();
+      expect(
+        resolveOnboardingModelDefault({ catalog: withGpt56, authProvider: "openai" }),
+      ).toBe("openai/gpt-5.6");
+    });
+
+    it("defaults a fresh Codex OAuth setup to the exact gpt-5.6-sol when listed", async () => {
+      const { resolveOnboardingModelDefault } = await load();
+      expect(
+        resolveOnboardingModelDefault({
+          catalog: withGpt56,
+          authProvider: "openai-codex",
+        }),
+      ).toBe("openai/gpt-5.6-sol");
+    });
+
+    it("prefers the pinned OpenClaw's gpt-6-astra default for both OpenAI auth paths", async () => {
+      const { resolveOnboardingModelDefault } = await load();
+      const withGpt6 = [...withGpt56, { key: "openai/gpt-6-astra" }];
+      expect(
+        resolveOnboardingModelDefault({ catalog: withGpt6, authProvider: "openai" }),
+      ).toBe("openai/gpt-6-astra");
+      expect(
+        resolveOnboardingModelDefault({ catalog: withGpt6, authProvider: "openai-codex" }),
+      ).toBe("openai/gpt-6-astra");
+    });
+
+    it("never preselects a beta-only default absent from the catalog", async () => {
+      const { resolveOnboardingModelDefault } = await load();
+      // Stable-pin catalog: no gpt-5.6. Falls back to the catalog-gated default.
+      const stableCatalog = [{ key: "anthropic/claude-opus-4-8" }];
+      expect(
+        resolveOnboardingModelDefault({
+          catalog: stableCatalog,
+          authProvider: "openai",
+        }),
+      ).toBe("anthropic/claude-opus-4-8");
+    });
+
+    it("respects an already-chosen model", async () => {
+      const { resolveOnboardingModelDefault } = await load();
+      expect(
+        resolveOnboardingModelDefault({
+          catalog: withGpt56,
+          authProvider: "openai",
+          currentModelKey: "anthropic/claude-opus-4-8",
+        }),
+      ).toBe("anthropic/claude-opus-4-8");
+    });
   });
 });

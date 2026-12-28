@@ -56,17 +56,44 @@ describe("server/login-throttle", () => {
     expect(secondLockMs).toBeLessThanOrEqual(kLoginMaxLockMs);
   });
 
-  it("removes state on login success", () => {
+  it("removes the client bucket on login success", () => {
     const throttle = createLoginThrottle();
     const now = 10_000;
-    throttle.getOrCreateLoginAttemptState("client-3", now);
+    const state = throttle.getOrCreateLoginAttemptState("client-3", now);
+    throttle.recordLoginFailure(state, now);
     throttle.recordLoginSuccess("client-3");
 
-    const state = throttle.getOrCreateLoginAttemptState("client-3", now + 1);
-    expect(state.client.attempts).toBe(0);
-    expect(state.client.failStreak).toBe(0);
-    expect(state.global.attempts).toBe(0);
-    expect(state.global.failStreak).toBe(0);
+    const next = throttle.getOrCreateLoginAttemptState("client-3", now + 1);
+    expect(next.client.attempts).toBe(0);
+    expect(next.client.failStreak).toBe(0);
+  });
+
+  // MW3: a single client's success must NOT zero the GLOBAL bucket, or a
+  // distributed brute force could reset the cross-client lockout by
+  // interleaving one valid login.
+  it("does not reset the global bucket on a single client's success (MW3)", () => {
+    const throttle = createLoginThrottle();
+    const now = 20_000;
+
+    // Accumulate global failures across several distinct clients.
+    for (let i = 0; i < 3; i += 1) {
+      const state = throttle.getOrCreateLoginAttemptState(`bad-${i}`, now + i);
+      throttle.recordLoginFailure(state, now + i);
+    }
+    const beforeSuccess = throttle.getOrCreateLoginAttemptState(
+      "observer",
+      now + 10,
+    );
+    expect(beforeSuccess.global.attempts).toBeGreaterThanOrEqual(3);
+
+    // A legitimate success by one client clears only that client.
+    throttle.recordLoginSuccess("good-client");
+
+    const afterSuccess = throttle.getOrCreateLoginAttemptState(
+      "observer-2",
+      now + 11,
+    );
+    expect(afterSuccess.global.attempts).toBeGreaterThanOrEqual(3);
   });
 
   it("isolates scoped throttle state in the same store", () => {
@@ -135,6 +162,85 @@ describe("server/login-throttle", () => {
       now + kLoginGlobalMaxAttempts + 1,
     );
     expect(blocked.blocked).toBe(true);
+  });
+
+  it("resets the attempt window when evaluating after the window elapses", () => {
+    const throttle = createLoginThrottle();
+    const now = 30_000;
+    const state = throttle.getOrCreateLoginAttemptState("client-window", now);
+
+    throttle.recordLoginFailure(state, now);
+    expect(state.client.attempts).toBe(1);
+
+    const result = throttle.evaluateLoginThrottle(state, now + kLoginWindowMs + 1);
+
+    expect(result.blocked).toBe(false);
+    expect(state.client.attempts).toBe(0);
+    expect(state.client.windowStart).toBe(now + kLoginWindowMs + 1);
+  });
+
+  it("reports remaining lock time when failures continue during a lock", () => {
+    const throttle = createLoginThrottle();
+    const now = 40_000;
+    const state = throttle.getOrCreateLoginAttemptState("client-locked", now);
+
+    let lockResult = null;
+    for (let i = 0; i < kLoginMaxAttempts; i += 1) {
+      lockResult = throttle.recordLoginFailure(state, now + i);
+    }
+    expect(lockResult.locked).toBe(true);
+
+    const repeatResult = throttle.recordLoginFailure(state, now + kLoginMaxAttempts);
+
+    expect(repeatResult.locked).toBe(true);
+    expect(repeatResult.lockMs).toBeGreaterThan(0);
+    expect(repeatResult.lockMs).toBeLessThanOrEqual(lockResult.lockMs);
+    expect(repeatResult.retryAfterSec).toBeGreaterThan(0);
+  });
+
+  it("works with stores that do not implement runExclusive", () => {
+    const states = new Map();
+    const store = {
+      get: (stateKey) => states.get(stateKey) || null,
+      set: (stateKey, state) => {
+        states.set(stateKey, { ...state });
+      },
+      delete: (stateKey) => {
+        states.delete(stateKey);
+      },
+      entries: () => Array.from(states.entries()),
+    };
+    const throttle = createLoginThrottle({ store });
+    const now = 50_000;
+
+    const state = throttle.getOrCreateLoginAttemptState("client-basic", now);
+    const failure = throttle.recordLoginFailure(state, now);
+    const evaluation = throttle.evaluateLoginThrottle(state, now + 1);
+
+    expect(failure.locked).toBe(false);
+    expect(evaluation.blocked).toBe(false);
+    expect(states.get("client:client-basic").attempts).toBe(1);
+  });
+
+  it("deletes malformed entries during cleanup", () => {
+    const states = new Map([["client:broken", null]]);
+    const store = {
+      get: (stateKey) => states.get(stateKey) || null,
+      set: (stateKey, state) => {
+        states.set(stateKey, { ...state });
+      },
+      delete: vi.fn((stateKey) => {
+        states.delete(stateKey);
+      }),
+      entries: () => Array.from(states.entries()),
+      runExclusive: (callback) => callback(),
+    };
+    const throttle = createLoginThrottle({ store });
+
+    throttle.cleanupLoginAttemptStates();
+
+    expect(store.delete).toHaveBeenCalledWith("client:broken");
+    expect(states.size).toBe(0);
   });
 
   it("cleans up stale states past TTL", () => {

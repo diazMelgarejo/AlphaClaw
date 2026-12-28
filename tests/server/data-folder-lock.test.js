@@ -41,6 +41,7 @@ console.log("ready");
 // The bin tests must reach \`start\` on every host and run no shell command.
 const kStartPreload = `
 Object.defineProperty(process, "platform", { value: "linux" });
+Object.defineProperty(process.versions, "node", { value: "24.24.0" });
 require("child_process").execSync = () => "";
 `;
 
@@ -63,6 +64,8 @@ describe("server/data-folder-lock", () => {
       ALPHACLAW_BIND_HOST: "127.0.0.1",
       ALPHACLAW_GIT_SHIM_PATH: path.join(tmp, "shim", "git"),
       ALPHACLAW_GIT_ASKPASS_PATH: path.join(tmp, "shim", "askpass.sh"),
+      ALPHACLAW_OPENCLAW_WRAPPER_PATH: path.join(tmp, "shim", "openclaw"),
+      ALPHACLAW_PROFILE_SNIPPET_PATH: path.join(tmp, "shim", "profile.sh"),
       ALPHACLAW_SKIP_SYSTEM_CRON_INSTALL: "1",
       SETUP_PASSWORD: "test-password",
     };
