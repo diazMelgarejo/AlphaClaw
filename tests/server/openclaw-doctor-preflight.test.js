@@ -7,6 +7,7 @@ const {
   findOpenclawPackage,
   hasLegacyAuthState,
   isValidExecApprovalsPolicy,
+  recoverGatewayLockBeforeStart,
   resolveOpenclawCliPath,
   runOpenclawDoctorPreflight,
 } = require("../../lib/server/openclaw-doctor-preflight");
@@ -84,6 +85,52 @@ describe("server/openclaw-doctor-preflight", () => {
       packageInfo: kPackageInfo, execFileSyncImpl: exec,
     })).toMatchObject({ ran: true, changed: true });
     expect(exec.mock.calls.map(([, args]) => args[1])).toEqual(["gateway", "gateway", "doctor", "config"]);
+  });
+
+  describe("lock recovery on its own, as a read-only start uses it", () => {
+    const confirmation = "a".repeat(64);
+    const config = { agents: { defaults: { heartbeat: { every: "30m" } } } };
+
+    it.each([undefined, "", "0", "true"])("does not touch OpenClaw when the variable is %s", (value) => {
+      const { configPath, stateDir } = createConfig(config);
+      const exec = vi.fn();
+      // Reading anything from the package would throw.
+      const packageInfo = { get pkg() { throw new Error("package was resolved"); } };
+      expect(recoverGatewayLockBeforeStart({ configPath, stateDir, packageInfo,
+        env: { ALPHACLAW_RECOVER_GATEWAY_LOCK: value }, execFileSyncImpl: exec,
+      })).toEqual({ recovered: false });
+      expect(exec).not.toHaveBeenCalled();
+    });
+
+    it("inspects, then confirms the exact fingerprint, and leaves the config alone", () => {
+      const { configPath, stateDir } = createConfig(config);
+      const original = fs.readFileSync(configPath, "utf8");
+      const exec = vi.fn((_bin, args) => JSON.stringify(args.includes("--confirm")
+        ? { recovered: true, removed: 1 } : { present: true, confirmation }));
+      expect(recoverGatewayLockBeforeStart({ configPath, stateDir, packageInfo: kPackageInfo,
+        env: { ALPHACLAW_RECOVER_GATEWAY_LOCK: "1" }, execFileSyncImpl: exec,
+      })).toEqual({ recovered: true, removed: 1 });
+      const cliPath = path.normalize("/tmp/openclaw/openclaw.mjs");
+      expect(exec.mock.calls.map(([, args]) => args)).toEqual([
+        [cliPath, "gateway", "recover-lock", "--json"],
+        [cliPath, "gateway", "recover-lock", "--confirm", confirmation, "--json"],
+      ]);
+      expect(exec.mock.calls[1][2].env).toMatchObject({
+        OPENCLAW_CONFIG_PATH: configPath, OPENCLAW_STATE_DIR: stateDir,
+      });
+      expect(fs.readFileSync(configPath, "utf8")).toBe(original);
+    });
+
+    it("throws when OpenClaw refuses, and leaves the config alone", () => {
+      const { configPath, stateDir } = createConfig(config);
+      const original = fs.readFileSync(configPath, "utf8");
+      const exec = vi.fn(() => { throw new Error("Gateway owner lease is still live"); });
+      expect(() => recoverGatewayLockBeforeStart({ configPath, stateDir, packageInfo: kPackageInfo,
+        env: { ALPHACLAW_RECOVER_GATEWAY_LOCK: "1" }, execFileSyncImpl: exec,
+      })).toThrow("No migration was attempted");
+      expect(exec).toHaveBeenCalledTimes(1);
+      expect(fs.readFileSync(configPath, "utf8")).toBe(original);
+    });
   });
 
   it("validates persisted exec approvals policies before trusting SQLite", () => {

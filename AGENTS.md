@@ -274,3 +274,5 @@ Hook-free commits: `bash scripts/git/commit-clean.sh -m "type(scope): summary"`.
 **Fork policy:** `main` tracks upstream only. Integration branch: `feature/MacOS-post-install`. Open PRs from `cursor/sync-attribution-guards-6421` → `feature/MacOS-post-install` (not → `main`).
 
 See orama-system `docs/wiki/12-cursor-cloud-commit-attribution.md` and `docs/wiki/13-alphaclaw-fork-contrib-branches.md`.
+
+Codex: also read [.codex/AGENTS.md](.codex/AGENTS.md), which a session started here does not load by itself.

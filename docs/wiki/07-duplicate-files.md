@@ -1,5 +1,7 @@
 # 07. Prevent Duplicate Files (macOS "Keep Both" Hazard)
 
+> Note: this page is a record. The current commands are in [SKILL.md](../../SKILL.md); the `grep -v .git` scan here also hides names containing "git".
+
 **TL;DR:** macOS Finder creates `file 2.js` / `file 3.js` when you copy or drag a tracked file. These silently enter git as new untracked files. Always use terminal commands for tracked files — never Finder.
 
 ---

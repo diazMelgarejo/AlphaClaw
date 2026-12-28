@@ -1,5 +1,7 @@
 # 09. Session Startup Checklist
 
+> Note: this page is a record. The current commands and branch rule are in [SKILL.md](../../SKILL.md); the fixed branch names here are outdated, and the `grep -v .git` scan also hides names containing "git".
+
 **TL;DR:** Run these commands in order at the start of every session. Skipping them leads to conflicts, stale state, or working on the wrong base.
 
 ---
