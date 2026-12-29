@@ -1,5 +1,7 @@
 # 01. Branch Roles & Data Flow
 
+> Note: this page is a record. The current branch rule is in [SKILL.md](../../SKILL.md); the fixed branch names here are outdated.
+
 **TL;DR:** Four branches, four distinct jobs. Never commit code to `main`. Work on `pr-4-macos`, save lessons to `feature/MacOS-post-install`.
 
 ---

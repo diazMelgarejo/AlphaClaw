@@ -335,6 +335,129 @@ Module._load = function patchedLoad(request, parent, isMain) {
 
   });
 
+  it.skipIf(kIsWindows).each([true, false])(
+    "leaves Git and the config alone at start only when the setup is read-only (%s)",
+    (readOnly) => {
+      const openclawDir = path.join(tmpDir, ".openclaw");
+      const configPath = path.join(openclawDir, "openclaw.json");
+      const gitConfigPath = path.join(openclawDir, ".git", "config");
+      const git = (...args) => execFileSync("git", args, { cwd: openclawDir, stdio: "pipe" });
+      fs.mkdirSync(openclawDir);
+      git("init", "-b", "main");
+      git("remote", "add", "origin", "https://user@github.com/someone/old-repo.git");
+      // The other case checks only Git: a config would start the OpenClaw CLI there.
+      if (readOnly) fs.writeFileSync(configPath, '{"channels":{}}');
+      fs.writeFileSync(
+        path.join(tmpDir, "onboarded.json"),
+        JSON.stringify({ onboarded: true, readOnly }),
+      );
+      const gitConfigBefore = fs.readFileSync(gitConfigPath, "utf8");
+
+      // Only Git runs for real, and it cannot reach the network.
+      const preloadPath = path.join(tmpDir, "stub-start.js");
+      fs.writeFileSync(
+        preloadPath,
+        `
+const childProcess = require("child_process");
+const Module = require("module");
+const realLoad = Module._load;
+const realExecSync = childProcess.execSync;
+childProcess.execSync = (command, options) =>
+  String(command).startsWith("git ") ? realExecSync(command, options) : "";
+Module._load = function patchedLoad(request) {
+  if (String(request).endsWith("lib/server.js")) return {};
+  return realLoad.apply(this, arguments);
+};
+        `.trim(),
+      );
+      const result = spawnSync(process.execPath, [binPath, "start"], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          HOME: tmpHome,
+          SETUP_PASSWORD: "test-password",
+          TELEGRAM_BOT_TOKEN: "test-telegram-token",
+          GITHUB_WORKSPACE_REPO: "someone/new-repo",
+          GIT_ALLOW_PROTOCOL: "file",
+          ALPHACLAW_ROOT_DIR: tmpDir,
+          ALPHACLAW_GIT_SHIM_PATH: path.join(tmpDir, "bin", "git"),
+          ALPHACLAW_SKIP_SYSTEM_CRON_INSTALL: "1",
+          NODE_OPTIONS: `--require="${toPosixPath(preloadPath)}"`,
+        },
+      });
+
+      const gitConfigAfter = fs.readFileSync(gitConfigPath, "utf8");
+      if (!readOnly) {
+        expect(gitConfigAfter).toContain("https://github.com/someone/new-repo.git");
+        return;
+      }
+      expect(result.stdout).toContain("Setup complete -- starting server");
+      // "off" or, where this machine already has a schedule, that it was kept.
+      expect(`${result.stdout}${result.stderr}`).toMatch(
+        /Read-only setup: (hourly Git sync is off|.* was left in place)/,
+      );
+      expect(gitConfigAfter).toBe(gitConfigBefore);
+      expect(fs.readFileSync(configPath, "utf8")).toBe('{"channels":{}}');
+      expect(fs.existsSync(path.join(openclawDir, ".alphaclaw", "hourly-git-sync.sh"))).toBe(false);
+    },
+  );
+
+  it.skipIf(kIsWindows)("attempts the authorized Gateway lock recovery at a read-only start", () => {
+    const openclawDir = path.join(tmpDir, ".openclaw");
+    const configPath = path.join(openclawDir, "openclaw.json");
+    const callsPath = path.join(tmpDir, "openclaw-calls.jsonl");
+    fs.mkdirSync(openclawDir);
+    fs.writeFileSync(configPath, '{"channels":{}}');
+    fs.writeFileSync(
+      path.join(tmpDir, "onboarded.json"),
+      JSON.stringify({ onboarded: true, readOnly: true }),
+    );
+
+    // No command runs for real; the OpenClaw lock inspection answers "no lock".
+    const preloadPath = path.join(tmpDir, "stub-recovery.js");
+    fs.writeFileSync(
+      preloadPath,
+      `
+const childProcess = require("child_process");
+const fs = require("fs");
+const Module = require("module");
+const realLoad = Module._load;
+childProcess.execSync = () => "";
+childProcess.execFileSync = (command, args = []) => {
+  if (args.includes("recover-lock")) {
+    fs.appendFileSync(process.env.ALPHACLAW_CAPTURE_CALLS_PATH, JSON.stringify(args.slice(1)) + "\\n");
+    return JSON.stringify({ present: false });
+  }
+  return "";
+};
+Module._load = function patchedLoad(request) {
+  if (String(request).endsWith("lib/server.js")) return {};
+  return realLoad.apply(this, arguments);
+};
+      `.trim(),
+    );
+    const result = spawnSync(process.execPath, [binPath, "start"], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        HOME: tmpHome,
+        SETUP_PASSWORD: "test-password",
+        ALPHACLAW_ROOT_DIR: tmpDir,
+        ALPHACLAW_GIT_SHIM_PATH: path.join(tmpDir, "bin", "git"),
+        ALPHACLAW_SKIP_SYSTEM_CRON_INSTALL: "1",
+        ALPHACLAW_RECOVER_GATEWAY_LOCK: "1",
+        ALPHACLAW_CAPTURE_CALLS_PATH: callsPath,
+        NODE_OPTIONS: `--require="${toPosixPath(preloadPath)}"`,
+      },
+    });
+
+    expect(result.stdout).toContain("Setup complete -- starting server");
+    expect(fs.readFileSync(callsPath, "utf8").trim().split("\n")).toEqual([
+      JSON.stringify(["gateway", "recover-lock", "--json"]),
+    ]);
+    expect(fs.readFileSync(configPath, "utf8")).toBe('{"channels":{}}');
+  });
+
   it.skipIf(kIsWindows)("creates a gogcli compatibility symlink under the managed home", () => {
     const preloadPath = path.join(tmpDir, "capture-openclaw-env.js");
     fs.writeFileSync(

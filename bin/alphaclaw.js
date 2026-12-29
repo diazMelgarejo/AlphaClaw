@@ -38,12 +38,14 @@ const {
   ensureMainUpstream,
   restoreMissingOpenclawConfigFromRemote,
 } = require("../lib/cli/openclaw-config-restore");
+const { stopHourlySyncForReadOnly } = require("../lib/cli/read-only-sync");
 const { buildSecretReplacements } = require("../lib/server/helpers");
 const {
   ensureLegacyCompatibilityDefaults,
   migrateLegacyTelegramStreamingConfig,
 } = require("../lib/server/openclaw-config-migrations");
 const {
+  recoverGatewayLockBeforeStart,
   runOpenclawDoctorPreflight,
 } = require("../lib/server/openclaw-doctor-preflight");
 const {
@@ -60,6 +62,7 @@ const {
 } = require("../lib/server/system-cron");
 const { getBinPath, kSystemBinDir } = require("../lib/platform");
 const { sanitizeOpenclawConfig } = require("../lib/server/openclaw-config");
+const { isReadOnlyOnboarding } = require("../lib/server/onboarding/state");
 const { assertSupportedNodeVersion } = require("../lib/node-runtime");
 
 const kUsageTrackerPluginPath = path.resolve(
@@ -809,9 +812,11 @@ if (!gogInstalled) {
 // ---------------------------------------------------------------------------
 
 const packagedHourlyGitSyncPath = path.join(setupDir, "hourly-git-sync.sh");
+// Read-only setup: the user's config, Git repository and schedule stay as they are.
+const kReadOnlySetup = isReadOnlyOnboarding();
 
 try {
-  if (fs.existsSync(packagedHourlyGitSyncPath)) {
+  if (!kReadOnlySetup && fs.existsSync(packagedHourlyGitSyncPath)) {
     const packagedSyncScript = fs.readFileSync(
       packagedHourlyGitSyncPath,
       "utf8",
@@ -835,7 +840,17 @@ try {
   );
 }
 
-if (fs.existsSync(hourlyGitSyncPath)) {
+if (kReadOnlySetup) {
+  const sync = stopHourlySyncForReadOnly({
+    fs,
+    execFileSync,
+    platform: os.platform(),
+    homeDir: os.homedir(),
+    skip: shouldSkipSystemCronInstall(),
+  });
+  const report = sync.status === "off" ? console.log : console.error;
+  report(`[alphaclaw] Read-only setup: ${sync.message}`);
+} else if (fs.existsSync(hourlyGitSyncPath)) {
   try {
     startManagedScheduler({
       fs,
@@ -943,7 +958,7 @@ if (normalizeCronPlatform(process.platform) !== "darwin") {
 const configPath = path.join(openclawDir, "openclaw.json");
 const githubRepo = process.env.GITHUB_WORKSPACE_REPO;
 
-if (fs.existsSync(path.join(openclawDir, ".git"))) {
+if (!kReadOnlySetup && fs.existsSync(path.join(openclawDir, ".git"))) {
   if (githubRepo) {
     const repoUrl = githubRepo
       .replace(/^git@github\.com:/, "")
@@ -993,10 +1008,25 @@ if (fs.existsSync(path.join(openclawDir, ".git"))) {
   }
 }
 
+// Read-only setup skips the Doctor preflight below, but an operator's one-start
+// Gateway lock recovery still applies. It does not write the config.
+if (kReadOnlySetup && fs.existsSync(configPath)) {
+  try {
+    recoverGatewayLockBeforeStart({
+      configPath,
+      stateDir: openclawDir,
+      env: process.env,
+    });
+  } catch (error) {
+    console.error(`[alphaclaw] Fatal preflight error: ${error.message}`);
+    process.exit(1);
+  }
+}
+
 // Persist config-shape migrations before any OpenClaw import or CLI command.
 // Newer OpenClaw releases validate config eagerly and cannot repair a shape
 // that prevents the CLI from starting.
-if (fs.existsSync(configPath)) {
+if (!kReadOnlySetup && fs.existsSync(configPath)) {
   try {
     const result = runOpenclawDoctorPreflight({
       configPath,
@@ -1019,7 +1049,7 @@ if (fs.existsSync(configPath)) {
   }
 }
 
-if (fs.existsSync(configPath)) {
+if (!kReadOnlySetup && fs.existsSync(configPath)) {
   try {
     const result = reconcileOpenclawChannelPlugins({ env: process.env });
     for (const update of result.updated) {
@@ -1034,7 +1064,7 @@ if (fs.existsSync(configPath)) {
   }
 }
 
-if (fs.existsSync(configPath)) {
+if (!kReadOnlySetup && fs.existsSync(configPath)) {
   try {
     const cfg = JSON.parse(fs.readFileSync(configPath, "utf8"));
     const migratedTelegram = migrateLegacyTelegramStreamingConfig(cfg);
@@ -1063,7 +1093,7 @@ if (fs.existsSync(configPath)) {
   }
 }
 
-if (fs.existsSync(configPath)) {
+if (!kReadOnlySetup && fs.existsSync(configPath)) {
   try {
     execFileSync(process.execPath, [
       path.join(__dirname, "..", "lib", "scripts", "reconcile-codex-plugin.js"),
@@ -1079,7 +1109,9 @@ if (fs.existsSync(configPath)) {
   }
 }
 
-if (fs.existsSync(configPath)) {
+if (kReadOnlySetup) {
+  console.log("[alphaclaw] Read-only setup: OpenClaw's config stays as it is");
+} else if (fs.existsSync(configPath)) {
   console.log("[alphaclaw] Config exists, reconciling channels...");
 
   try {

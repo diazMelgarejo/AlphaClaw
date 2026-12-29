@@ -12,6 +12,9 @@ refuses live owner leases and known-live holders, and arbitrates state access.
 Any refusal aborts startup without attempting migration. No lock is deleted
 directly by AlphaClaw.
 
+This also works for a read-only setup, which stays read-only and gets no Doctor
+migration.
+
 Remove this variable after successful recovery. Do not enable it in shared
 templates or leave it enabled for ordinary restarts. Never use it while another
 Gateway might still be serving the volume.
