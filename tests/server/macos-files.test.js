@@ -260,7 +260,9 @@ describe("macOS: guest file pickup", () => {
       fs.symlinkSync(elsewhere, sub);
       return fs.openSync(target, flags);
     };
-    expect(() => pick(path.join(sub, "f.txt"), { ...fs, openSync })).toThrow(expect.objectContaining({ code: "guest_file_refused", detail: "swapped" }));
+    // A Mac's kernel refuses the open itself; elsewhere the check after it does.
+    const detail = process.platform === "darwin" ? "open_failed" : "swapped";
+    expect(() => pick(path.join(sub, "f.txt"), { ...fs, openSync })).toThrow(expect.objectContaining({ code: "guest_file_refused", detail }));
   });
 
   it("refuses a symlinked folder inside scratch", () => {

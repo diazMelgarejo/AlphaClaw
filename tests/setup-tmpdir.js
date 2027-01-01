@@ -34,6 +34,9 @@ export const resolveRunTmpPlace = ({ platform = process.platform, tmpdir = os.tm
 export default async function setupRunTmpdir() {
   const { root, prefix } = resolveRunTmpPlace();
   const runDir = fs.mkdtempSync(path.join(root, prefix));
+  // macOS gives a new folder its parent's group, here /tmp's (wheel), and then
+  // drops a setgid bit set by someone outside that group. Use our own group.
+  if (process.platform === "darwin") fs.chownSync(runDir, process.getuid(), process.getgid());
   // TMP/TEMP are read by nothing on POSIX but cost nothing and keep the
   // three conventional names consistent for any child process the tests spawn.
   for (const key of ["TMPDIR", "TMP", "TEMP"]) process.env[key] = runDir;

@@ -42,6 +42,11 @@ describeDarwin("macOS: real tools", () => {
     expect(darwin.holdsInode(dir, darwin.heldInodes(after))).toBe(false);
   });
 
+  it("keeps a setgid bit in the test run's temp folder", () => {
+    fs.chmodSync(dir, 0o2775);
+    expect(fs.statSync(dir).mode & 0o7777).toBe(0o2775);
+  });
+
   it("reports a deleted file that is still open", () => {
     const file = path.join(dir, "gone.bin");
     const fd = fs.openSync(file, "w+");
