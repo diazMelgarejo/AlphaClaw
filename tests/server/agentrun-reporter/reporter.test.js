@@ -904,7 +904,7 @@ describe("agentrun reporter: revoked content, live directories and unreadable sp
     const [run] = fake.runs.values();
     expect(run.start.model).toBe("anthropic/claude-opus-5-5");
     expect(run.completion.usage).toMatchObject({ input_tokens: 300, output_tokens: 12 });
-    expect(run.start.input.replace(/\s+/g, " ").slice(0, 80)).toMatch(/^Telegram group \(main\) · 24\.5s · completed — 1 tool call; started 2026-/);
+    expect(run.start.input.replace(/\s+/g, " ").slice(0, 80)).toMatch(/^Telegram group \(main\) · 24\.5s · completed — 1 tool call; started \d{4}-/);
   });
 
   it("reports an ended turn that never gets its llm_output once it has settled, naming the model from model_call_ended", async () => {
