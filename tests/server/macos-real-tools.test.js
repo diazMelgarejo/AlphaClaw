@@ -1,0 +1,78 @@
+// The macOS readings against the real lsof, ps, mount and kernel. The other
+// macOS tests use recorded output, which cannot show that this Mac still
+// prints it, or that lsof succeeds without root.
+const { spawn } = require("child_process");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const darwin = require("../../lib/server/utils/darwin-files");
+
+const describeDarwin = describe.runIf(process.platform === "darwin");
+
+describeDarwin("macOS: real tools", () => {
+  let dir;
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "real-"));
+  });
+
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("finds a file this process holds open, by name and by inode, until it is closed", async () => {
+    const file = path.join(dir, "Held é.bin");
+    const fd = fs.openSync(file, "w+");
+    try {
+      const records = darwin.readOpenRecordsSync();
+      expect(records).not.toBeNull();
+      expect(darwin.holdsInode(dir, darwin.heldInodes(records))).toBe(true);
+      const { ino, dev } = fs.fstatSync(fd);
+      const record = records.find((entry) => entry.ino === ino && entry.pid === process.pid);
+      expect(record).toMatchObject({ dev, links: 1, fd: String(fd) });
+    } finally {
+      fs.closeSync(fd);
+    }
+    const after = await darwin.readOpenRecords();
+    expect(after).not.toBeNull();
+    expect(darwin.holdsInode(dir, darwin.heldInodes(after))).toBe(false);
+  });
+
+  it("reports a deleted file that is still open", () => {
+    const file = path.join(dir, "gone.bin");
+    const fd = fs.openSync(file, "w+");
+    try {
+      fs.writeSync(fd, Buffer.alloc(4096));
+      const { ino } = fs.fstatSync(fd);
+      fs.rmSync(file);
+      const record = (darwin.readOpenRecordsSync() ?? []).find((entry) => entry.ino === ino && entry.pid === process.pid);
+      expect(record?.links).toBe(0);
+    } finally {
+      fs.closeSync(fd);
+    }
+  });
+
+  it("refuses a symlink anywhere in the path, and opens a plain one", () => {
+    const real = path.join(dir, "real");
+    fs.mkdirSync(real);
+    fs.writeFileSync(path.join(real, "file"), "x");
+    fs.symlinkSync(real, path.join(dir, "link"));
+    const flags = fs.constants.O_RDONLY | darwin.kNoFollowAny;
+    fs.closeSync(fs.openSync(path.join(real, "file"), flags));
+    expect(() => fs.openSync(path.join(dir, "link", "file"), flags)).toThrow(/ELOOP/);
+  });
+
+  it("reads the same start time for a live process twice, and nothing once it ended", async () => {
+    const child = spawn("/bin/sleep", ["30"], { stdio: "ignore" });
+    try {
+      const first = darwin.readProcessStart(child.pid);
+      expect(Math.abs(first.startSeconds * 1000 - Date.now())).toBeLessThan(15_000);
+      expect(darwin.readProcessStart(child.pid)).toMatchObject({ startSeconds: first.startSeconds });
+    } finally {
+      const ended = new Promise((resolve) => child.once("exit", resolve));
+      child.kill("SIGKILL");
+      await ended;
+    }
+    expect(darwin.readProcessStart(child.pid)).toBeNull();
+  });
+});

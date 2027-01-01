@@ -20,10 +20,20 @@ import path from "node:path";
 
 const kRunTmpPrefix = "alphaclaw-vitest-run-";
 const kKeepEnv = "ALPHACLAW_KEEP_TEST_TMPDIR";
+const kDarwinRunTmpPrefix = "ac-vt-";
+
+// A Unix socket path holds about 103 bytes on macOS, and os.tmpdir() there
+// (/var/folders/...) plus the long prefix leaves too little of it for the
+// sockets tests make. macOS roots the run folder at /tmp's real path instead,
+// still one private (0700, mkdtemp) folder per run.
+export const resolveRunTmpPlace = ({ platform = process.platform, tmpdir = os.tmpdir(), realpath = fs.realpathSync } = {}) =>
+  platform === "darwin"
+    ? { root: realpath("/tmp"), prefix: kDarwinRunTmpPrefix }
+    : { root: realpath(tmpdir), prefix: kRunTmpPrefix };
 
 export default async function setupRunTmpdir() {
-  const root = fs.realpathSync(os.tmpdir());
-  const runDir = fs.mkdtempSync(path.join(root, kRunTmpPrefix));
+  const { root, prefix } = resolveRunTmpPlace();
+  const runDir = fs.mkdtempSync(path.join(root, prefix));
   // TMP/TEMP are read by nothing on POSIX but cost nothing and keep the
   // three conventional names consistent for any child process the tests spawn.
   for (const key of ["TMPDIR", "TMP", "TEMP"]) process.env[key] = runDir;
@@ -44,7 +54,7 @@ export default async function setupRunTmpdir() {
     }
     const resolved = path.resolve(runDir);
     // Fail closed: only ever delete the directory this very hook created.
-    if (path.dirname(resolved) !== root || !path.basename(resolved).startsWith(kRunTmpPrefix)) {
+    if (path.dirname(resolved) !== root || !path.basename(resolved).startsWith(prefix)) {
       process.stderr.write(`[setup-tmpdir] refusing to remove unexpected path ${resolved}\n`);
       return;
     }

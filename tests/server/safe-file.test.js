@@ -594,9 +594,14 @@ describe("server/utils/safe-file", () => {
       // PID-reuse check passes too.
       withFileLockSync(target, () => {});
       const record = { pid: process.pid, token: "t", startedAt: Date.now() - 60_000 };
-      const stat = fs.readFileSync(`/proc/${process.pid}/stat`, "utf8");
-      const rest = stat.slice(stat.lastIndexOf(")") + 2).trim().split(/\s+/);
-      record.start = Number(rest[19]);
+      if (process.platform === "darwin") {
+        const { readProcStartTicks } = require("../../lib/server/utils/safe-file");
+        record.start = readProcStartTicks(process.pid, fs);
+      } else {
+        const stat = fs.readFileSync(`/proc/${process.pid}/stat`, "utf8");
+        const rest = stat.slice(stat.lastIndexOf(")") + 2).trim().split(/\s+/);
+        record.start = Number(rest[19]);
+      }
       fs.writeFileSync(lockPath, JSON.stringify(record));
       const staleSeconds = (Date.now() - 60_000) / 1000;
       fs.utimesSync(lockPath, staleSeconds, staleSeconds);

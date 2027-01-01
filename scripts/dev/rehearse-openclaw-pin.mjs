@@ -1566,8 +1566,26 @@ export const parseLinuxMountPoints = (mountinfoText) => {
   return points;
 };
 
-const readSystemMountPoints = (fsModule = fs) => {
+// `mount` on macOS prints "<device> on <mount point> (<type>, <options>)".
+export const parseDarwinMountPoints = (mountText) => {
+  const points = new Set();
+  for (const line of String(mountText || "").split("\n")) {
+    const match = / on (\/.*) \([^()]*\)$/.exec(line);
+    if (match) points.add(match[1]);
+  }
+  return points;
+};
+
+const runDarwinMount = () =>
+  execFileSync("/sbin/mount", [], { encoding: "utf8", timeout: 10_000, env: { LC_ALL: "C" } });
+
+export const readSystemMountPoints = (fsModule = fs, { platform = process.platform, runMount = runDarwinMount } = {}) => {
   try {
+    if (platform === "darwin" && fsModule.existsSync?.("/sbin/mount")) {
+      const mounted = parseDarwinMountPoints(runMount());
+      // No "/" means the output was not understood.
+      return mounted.has("/") ? mounted : null;
+    }
     if (typeof fsModule.readFileSync === "function" && fsModule.existsSync?.("/proc/self/mountinfo")) {
       const parsed = parseLinuxMountPoints(fsModule.readFileSync("/proc/self/mountinfo", "utf8"));
       return parsed.size > 0 ? parsed : null;
