@@ -5,6 +5,19 @@ All notable changes to AlphaClaw are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions follow this repository's `package.json` release counter.
 
+## [0.11.453-beta.7] - 2027-01-01
+
+For people who develop on Windows. Nothing changes on Linux or macOS, and the server still runs only there.
+
+### Fixed
+- **Git sync on Windows could delete files:** if `.openclaw/.git` was a link to the repository of a folder above, `git-sync` committed and pushed the deletion of every file outside `.openclaw`. It now recognizes that folder. This needed `ALPHACLAW_REAL_GIT` to be set, because `git-sync` did not find Git on Windows by itself.
+- **Small faults on Windows:** Git is found, sidecars accept Windows paths, a kept member file is deleted, and the boot page ends with its parent.
+
+### Development
+- **Tests on Windows:** tests no longer assume Linux or macOS. Those for things Windows does not have are marked, each with its reason.
+- **New check, Platform coverage:** fails when a test stops running on Linux or macOS. `tests/platform-only.json` lists the exceptions.
+- **Next steps for Linux and macOS:** `docs/macos-port/next-steps.md`.
+
 ## [0.11.453-beta.6] - 2027-01-01
 
 Memory monitoring, `/tmp` cleanup and the terminals work on a Mac. Nothing changes on Linux, except where noted.
