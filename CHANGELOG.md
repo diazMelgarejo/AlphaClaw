@@ -5,6 +5,28 @@ All notable changes to AlphaClaw are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions follow this repository's `package.json` release counter.
 
+## [0.11.453-beta.6] - 2027-01-01
+
+Memory monitoring, `/tmp` cleanup and the terminals work on a Mac. Nothing changes on Linux, except where noted.
+
+### Added
+- **macOS, memory:** the gateway's memory is measured with `ps`. macOS has no PSS, so that figure shows as unsupported. Memory auto-restart, if you turned it on, now applies on a Mac too. Resources shows the memory the Mac has in use.
+- **macOS, `/tmp` cleanup:** works with `ALPHACLAW_TMP_EVICT=on`, as on any disk shared with the system. It deletes only entries that your account owns completely and that `lsof` shows as not open, never macOS's own, and nothing when `lsof` fails.
+- **macOS, retention:** the sweeps of snapshot and database copies check for open files with `lsof`. Before, they deleted nothing on a Mac.
+
+### Fixed
+- **Terminals on macOS:** the Claude sign-in terminal starts. It had the same fault as the watchdog terminal (part 3).
+- **Stopping the gateway on macOS:** a gateway that ignores the stop signal is ended by force, and an OpenClaw package is not swapped while a gateway runs from it.
+- **Relay guard on macOS:** a protected file could be reached by writing a folder name with another letter case, because Mac disks ignore it. The guard and the file browser now ignore it too. `ps` forms that print another process's environment are refused.
+- **Scripts on macOS:** the Git sync and the `git` wrapper read a token that holds an apostrophe correctly with Bash 3.2.
+- **Hooks on macOS:** a hook that starts with `#!/usr/bin/env node` runs with AlphaClaw's own Node.
+- **Member files on macOS:** files a member shares from their scratch folder can be picked up. A symlink anywhere in the path is refused.
+- **Development on Windows:** atomic writes no longer fail with `EPERM`, and text files check out with LF.
+
+### Known limits
+- Without root, `lsof` shows only your own account's processes. If another account has one of your files open, the cleanup can't see it.
+- macOS leaves compressed memory out of a process's figure, so a leak can look smaller than it is.
+
 ## [0.11.453-beta.5] - 2026-12-27
 
 AlphaClaw 0.10.452 with the macOS port of `diazMelgarejo/AlphaClaw` on top. OpenClaw is 2026.12.21.
