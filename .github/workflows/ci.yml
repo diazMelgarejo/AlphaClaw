@@ -117,6 +117,13 @@ jobs:
         if: always() && matrix.node-version == 24 && hashFiles('test-reports/vitest.json') != ''
         run: node scripts/ci/test-inventory.mjs --out test-reports/inventory.json test-reports/vitest.json
 
+      # Read by the platform-coverage job below.
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.node-version == 24 && hashFiles('test-reports/inventory.json') != ''
+        with:
+          name: platform-inventory-linux
+          path: test-reports/inventory.json
+
       # The tree this run tested and every test file it ran (gstack run
       # evidence, read by the `ci/test-24` profile in .gstack/pregate.json):
       # /ship carries the lanes `ship_lanes_from` maps from this record instead
@@ -212,4 +219,37 @@ jobs:
         run: pnpm run build:ui
 
       - name: Full test suite
-        run: pnpm test
+        run: pnpm exec vitest run --reporter=default --reporter=json --outputFile=test-reports/vitest.json
+
+      - name: Build the test inventory
+        if: always() && hashFiles('test-reports/vitest.json') != ''
+        run: node scripts/ci/test-inventory.mjs --out test-reports/inventory.json test-reports/vitest.json
+
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('test-reports/inventory.json') != ''
+        with:
+          name: platform-inventory-${{ matrix.os == 'macos-latest' && 'macos' || 'windows' }}
+          path: test-reports/inventory.json
+
+  # A test may be skipped on Windows only if it runs on Linux and on macOS. A
+  # test that runs on just one of those two is listed in tests/platform-only.json.
+  platform-coverage:
+    name: Platform coverage
+    needs: [test, platforms]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          check-latest: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: platform-inventory-*
+          path: platform-inventories
+
+      - name: Compare what ran on each system
+        run: node scripts/ci/platform-coverage.mjs platform-inventories tests/platform-only.json
