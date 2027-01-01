@@ -5,7 +5,11 @@ const { spawn } = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const net = require("net");
 const darwin = require("../../lib/server/utils/darwin-files");
+const mac = require("../../lib/server/utils/mac-processes");
+const { createGatewayProcessCollector } = require("../../lib/server/gateway-memory/process-snapshot");
+const { getProcessIdentity } = require("../../lib/server/gateway-memory/process-identity");
 
 const describeDarwin = describe.runIf(process.platform === "darwin");
 
@@ -74,5 +78,47 @@ describeDarwin("macOS: real tools", () => {
       await ended;
     }
     expect(darwin.readProcessStart(child.pid)).toBeNull();
+  });
+
+  it("finds this process in the ps table, with the same start time both readers use", () => {
+    const { row } = mac.readMacProcess(process.pid);
+    expect(row).toMatchObject({ pid: process.pid, parentPid: process.ppid, uid: process.getuid() });
+    expect(row.rssBytes).toBeGreaterThan(10 * 1024 * 1024);
+    expect(row.command).not.toBe("");
+    expect(darwin.readProcessStart(process.pid).startSeconds).toBe(row.startSeconds);
+  });
+
+  it("reads the boot id and the memory in use", () => {
+    expect(mac.readMacBootId()).toMatch(/^[0-9a-f-]{36}$/);
+    const used = mac.readMacUsedMemoryBytes();
+    expect(used).toBeGreaterThan(100 * 1024 * 1024);
+    expect(used).toBeLessThanOrEqual(os.totalmem());
+  });
+
+  it("finds the process that listens on a port", async () => {
+    const server = net.createServer();
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      expect(mac.findMacPortListeners(server.address().port)).toEqual({ complete: true, pids: [process.pid] });
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it("measures the memory of a running process tree", async () => {
+    const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000); console.log('up')"], { stdio: ["ignore", "pipe", "ignore"] });
+    try {
+      await new Promise((resolve) => child.stdout.once("data", resolve));
+      expect(getProcessIdentity(child.pid)).toMatchObject({ pid: child.pid });
+      const table = mac.readMacProcessTable({ maxAgeMs: 0 });
+      expect(table.get(child.pid)).toMatchObject({ parentPid: process.pid });
+      expect(table.get(child.pid).rssBytes).toBeGreaterThan(5 * 1024 * 1024);
+      const snapshot = createGatewayProcessCollector().getSnapshot({ rootPid: child.pid });
+      expect(snapshot.groupRssBytes).toBeGreaterThan(5 * 1024 * 1024);
+    } finally {
+      const ended = new Promise((resolve) => child.once("exit", resolve));
+      child.kill("SIGKILL");
+      await ended;
+    }
   });
 });
