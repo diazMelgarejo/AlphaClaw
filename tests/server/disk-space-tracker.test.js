@@ -1,3 +1,4 @@
+const path = require("path");
 const { createDiskSpaceTracker } = require("../../lib/server/disk-space");
 
 const kGb = 1024 ** 3;
@@ -101,8 +102,10 @@ describe("disk-space tracker", () => {
 
   it("reports the fastest growers against the oldest census in the ring", async () => {
     let calls = 0;
-    const sizes = [{ "/data/.openclaw": 40, "/data/.openclaw/.cache": 5, "/data/.openclaw/agents": 30 },
-      { "/data/.openclaw": 80, "/data/.openclaw/.cache": 45, "/data/.openclaw/agents": 31 }];
+    // Ranking compares real paths, so the made-up ones use the local separator.
+    const [state, cache, agents] = ["/data/.openclaw", "/data/.openclaw/.cache", "/data/.openclaw/agents"].map((p) => path.normalize(p));
+    const sizes = [{ [state]: 40, [cache]: 5, [agents]: 30 },
+      { [state]: 80, [cache]: 45, [agents]: 31 }];
     let now = kStartMs;
     const runCensus = vi.fn(async () => census(now, sizes[Math.min(calls++, 1)]));
     const h = createHarness({ runCensus });
@@ -112,10 +115,10 @@ describe("disk-space tracker", () => {
     now = kStartMs + 20 * kMin;
     await h.step(9, 19 * kMin);
     expect(runCensus).toHaveBeenCalledTimes(2);
-    expect(h.messages()[0]).toContain("Fastest-growing directories over the last 20 minutes:\n• `/data/.openclaw/.cache` +40.0 GB (now 45.0 GB)");
+    expect(h.messages()[0]).toContain(`Fastest-growing directories over the last 20 minutes:\n• \`${cache}\` +40.0 GB (now 45.0 GB)`);
     const [volume] = h.tracker.getSnapshot().volumes;
     expect(volume.growers).toMatchObject({ basis: "growth", windowMs: 20 * kMin });
-    expect(volume.growers.entries.map((entry) => entry.path)).toEqual(["/data/.openclaw/.cache", "/data/.openclaw/agents"]);
+    expect(volume.growers.entries.map((entry) => entry.path)).toEqual([cache, agents]);
   });
 
   it("lists the largest directories when there is no earlier census", async () => {

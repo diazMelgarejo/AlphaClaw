@@ -7,6 +7,7 @@ const {
   withFileLockSync,
   kDefaultLockTimeoutMs,
 } = require("../../lib/server/utils/safe-file");
+const { kIsWindows, itOnUnix } = require("../helpers/platforms");
 
 describe("server/utils/safe-file", () => {
   let tempDir = "";
@@ -260,7 +261,7 @@ describe("server/utils/safe-file", () => {
         expect(fs.statSync(plain).mode & 0o777).toBe(0o644);
       });
 
-      it("as root, hands the temp file to the target's owner before the rename", () => {
+      itOnUnix("Windows has no user ids")("as root, hands the temp file to the target's owner before the rename", () => {
         const target = path.join(tempDir, "owned.json");
         fs.writeFileSync(target, "old", { mode: 0o600 });
         vi.spyOn(process, "geteuid").mockReturnValue(0);
@@ -280,7 +281,7 @@ describe("server/utils/safe-file", () => {
         expect(fs.readFileSync(target, "utf8")).toBe("new");
       });
 
-      it("as root, still writes when the chown is refused (root-squashed mount)", () => {
+      itOnUnix("Windows has no user ids")("as root, still writes when the chown is refused (root-squashed mount)", () => {
         const target = path.join(tempDir, "squashed.json");
         fs.writeFileSync(target, "old", { mode: 0o600 });
         vi.spyOn(process, "geteuid").mockReturnValue(0);
@@ -301,11 +302,12 @@ describe("server/utils/safe-file", () => {
         const chownSync = vi.fn();
         const fchownSync = vi.fn();
         const fsModule = { ...fs, chownSync, fchownSync };
-        vi.spyOn(process, "geteuid").mockReturnValue(1000);
+        // Windows has no geteuid to fake; nothing may be chowned there at all.
+        if (!kIsWindows) vi.spyOn(process, "geteuid").mockReturnValue(1000);
         const existing = path.join(tempDir, "mine.json");
         fs.writeFileSync(existing, "old");
         writeFileAtomic(existing, "new", { fsModule });
-        process.geteuid.mockReturnValue(0);
+        if (!kIsWindows) process.geteuid.mockReturnValue(0);
         writeFileAtomic(path.join(tempDir, "fresh.json"), "new", { fsModule });
         expect(chownSync).not.toHaveBeenCalled();
         expect(fchownSync).not.toHaveBeenCalled();
@@ -594,7 +596,8 @@ describe("server/utils/safe-file", () => {
       // PID-reuse check passes too.
       withFileLockSync(target, () => {});
       const record = { pid: process.pid, token: "t", startedAt: Date.now() - 60_000 };
-      if (process.platform === "darwin") {
+      // On Windows it reads no start time, as for any holder it cannot check.
+      if (process.platform === "darwin" || kIsWindows) {
         const { readProcStartTicks } = require("../../lib/server/utils/safe-file");
         record.start = readProcStartTicks(process.pid, fs);
       } else {
@@ -612,7 +615,7 @@ describe("server/utils/safe-file", () => {
       expect(fs.existsSync(lockPath)).toBe(true);
     });
 
-    it("breaks an old lock whose pid is alive but recycled (start time differs)", () => {
+    itOnUnix("needs a process start time, read from /proc or ps")("breaks an old lock whose pid is alive but recycled (start time differs)", () => {
       const target = path.join(tempDir, "registry.json");
       const lockPath = `${target}.lock`;
       // Same pid as this process, but a start time that cannot match.

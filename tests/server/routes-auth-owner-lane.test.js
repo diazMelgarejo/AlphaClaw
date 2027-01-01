@@ -1,5 +1,6 @@
 const crypto = require("crypto");
 const fs = require("fs");
+const http = require("http");
 const os = require("os");
 const path = require("path");
 const express = require("express");
@@ -28,6 +29,7 @@ const {
   resolveEnvFileOverlay,
 } = require("../../lib/server/deployment-only-env");
 const { blankDeniedGatewayEnvKeys } = require("../../lib/server/gateway-env-policy");
+const { kIsWindows } = require("../helpers/platforms");
 
 const kAuthPath = require.resolve("../../lib/server/routes/auth");
 const kClientIpPath = "../../lib/server/login-client-ip";
@@ -155,8 +157,13 @@ const createHarness = async ({
   return { server, store, membersStore, loginThrottle };
 };
 
-const signIn = (h, { peer = kOwnerPeer, xff, password, email, recoveryCode, pass, cookie } = {}) => {
+// Windows refuses connections past a backlog of 200, so the big floods share
+// a pool of fewer sockets there and queue in the client.
+const kFloodAgent = kIsWindows ? new http.Agent({ maxSockets: 150 }) : null;
+
+const signIn = (h, { peer = kOwnerPeer, xff, password, email, recoveryCode, pass, cookie, agent } = {}) => {
   let req = request(h.server).post("/api/auth/login").set("x-test-peer", peer);
+  if (agent) req = req.agent(agent);
   if (xff) req = req.set("X-Forwarded-For", xff);
   const cookies = [pass ? kPassCookie + "=" + pass : "", cookie || ""].filter(Boolean);
   if (cookies.length) req = req.set("Cookie", cookies.join("; "));
@@ -432,7 +439,7 @@ describe("sign-in: owner lane past the shared login bucket", { timeout: 30000 },
         ...Array.from({ length: 25 }, (_, i) => ({ peer: attackerPeer(600 + i), password: "guess-m" + i, pass: memberPass })),
         ...Array.from({ length: 50 }, (_, i) => ({ peer: attackerPeer(700 + i), password: "guess-c" + i, recoveryCode: randomValue(32) })),
       ];
-      const results = await Promise.all(attempts.map((a) => signIn(h, a)));
+      const results = await Promise.all(attempts.map((a) => signIn(h, { ...a, agent: kFloodAgent })));
 
       expect(results.filter((r) => r.status === 200)).toHaveLength(0);
       expect(passwordChecks(h)).toBeGreaterThan(0);
@@ -448,7 +455,7 @@ describe("sign-in: owner lane past the shared login bucket", { timeout: 30000 },
         ...Array.from({ length: 300 }, (_, i) => ({ peer: attackerPeer(i), xff: forgedAddress(i), password: "guess-" + i })),
         ...Array.from({ length: 60 }, (_, i) => ({ peer: attackerPeer(400 + i), password: "guess-s" + i, pass: stolen })),
       ];
-      const results = await Promise.all(attempts.map((a) => signIn(h, a)));
+      const results = await Promise.all(attempts.map((a) => signIn(h, { ...a, agent: kFloodAgent })));
 
       expect(results.filter((r) => r.status === 200)).toHaveLength(0);
       expect(passwordChecks(h)).toBeLessThanOrEqual(kLoginGlobalMaxAttempts + kLoginMaxAttempts);
@@ -543,7 +550,7 @@ describe("sign-in: owner lane past the shared login bucket", { timeout: 30000 },
         Array.from({ length: 40 }, (_, i) =>
           Promise.all(
             Array.from({ length: kLoginMaxAttempts + 1 }, () =>
-              signIn(h, { peer: attackerPeer(i), password: kOwnerPassword, recoveryCode: randomValue(32) }),
+              signIn(h, { peer: attackerPeer(i), password: kOwnerPassword, recoveryCode: randomValue(32), agent: kFloodAgent }),
             ),
           ),
         ),
@@ -624,6 +631,7 @@ describe("sign-in: owner lane past the shared login bucket", { timeout: 30000 },
               email: "nobody@example.test",
               password: "guess",
               recoveryCode: randomValue(32),
+              agent: kFloodAgent,
             }),
           ),
         );
@@ -649,6 +657,7 @@ describe("sign-in: owner lane past the shared login bucket", { timeout: 30000 },
           email: "nobody@example.test",
           password: "guess",
           recoveryCode: randomValue(32),
+          agent: kFloodAgent,
         }).then((res) => res),
       );
       const owner = await signIn(h, { password: kOwnerPassword, pass });

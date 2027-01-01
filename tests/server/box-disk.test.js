@@ -5,6 +5,7 @@ const express = require("express");
 const request = require("supertest");
 const { createDiskReader, parseOpenUnder } = require("../../lib/server/box-status/disk");
 const { registerBoxRoutes } = require("../../lib/server/routes/box");
+const { itOnUnix } = require("../helpers/platforms");
 
 const write = (filePath, bytes) => {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
@@ -97,7 +98,7 @@ describe("box disk view", () => {
     expect(body.stateDir).toMatchObject({ bytes: null, entries: [] });
   });
 
-  it("lists the processes holding files open under a path, deleted files and their bytes first", async () => {
+  itOnUnix("needs /proc")("lists the processes holding files open under a path, deleted files and their bytes first", async () => {
     const proc = path.join(root, "proc");
     const holder = (pid, comm, links) => {
       fs.mkdirSync(path.join(proc, String(pid), "fd"), { recursive: true });
@@ -122,7 +123,7 @@ describe("box disk view", () => {
 
   it("validates openUnder", () => {
     expect(parseOpenUnder(undefined)).toEqual({ value: null });
-    expect(parseOpenUnder("/data/../data/x/")).toEqual({ value: "/data/x" });
+    expect(parseOpenUnder("/data/../data/x/")).toEqual({ value: path.resolve("/data/x") });
     for (const bad of ["relative/path", "/a\0b", "/" + "a".repeat(600), ["/a", "/b"]]) expect(parseOpenUnder(bad).error).toEqual(expect.any(String));
   });
 
@@ -132,7 +133,7 @@ describe("box disk view", () => {
     registerBoxRoutes({ app, requireAuth: (req, res, next) => next(), processTable: null, readRestartStatus: () => null, scheduleReader: null, diskReader });
     const res = await request(app).get("/api/box/disk?openUnder=/data");
     expect(res.status).toBe(200);
-    expect(diskReader.read).toHaveBeenCalledWith({ openUnder: "/data" });
+    expect(diskReader.read).toHaveBeenCalledWith({ openUnder: path.resolve("/data") });
     const bad = await request(app).get("/api/box/disk?openUnder=data");
     expect(bad.status).toBe(400);
     expect(bad.body.error).toBe("invalid_open_under");

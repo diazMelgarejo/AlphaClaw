@@ -1,6 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const { setup, expectProgramsRefused } = require("./helpers/relay-attested-harness");
+const { itOnUnix } = require("../helpers/platforms");
 
 // GST-3848: the credential stores outside the relay are refused in every
 // relay session like the relay's keys, and a change there is an anchor
@@ -127,7 +128,7 @@ describe("relay guard keeps relay sessions away from the box's credential stores
     ["ls of an agent's folder", "exec", { command: "ls " + path.dirname(path.dirname(state)) + "/.openclaw/agents/ops/agent" }],
   ];
 
-  it("refuses an unattested delegate's reads of the credential stores outright, with no row and no notice", async () => {
+  itOnUnix("the guard reads POSIX paths and sh commands")("refuses an unattested delegate's reads of the credential stores outright, with no row and no notice", async () => {
     ctx = setup();
     const dirs = stores(ctx);
     const run = await ctx.deliver(ctx.oauthDelegate().agent);
@@ -142,7 +143,7 @@ describe("relay guard keeps relay sessions away from the box's credential stores
     expect(ctx.notices).toEqual([]);
   });
 
-  it("refuses the same reads and any change there for the owner's attested thread, naming the store", async () => {
+  itOnUnix("the guard reads POSIX paths and sh commands")("refuses the same reads and any change there for the owner's attested thread, naming the store", async () => {
     ctx = setup();
     const dirs = stores(ctx);
     const run = await ctx.deliver((await ctx.attestedAgent()).agent);
@@ -177,7 +178,7 @@ describe("relay guard keeps relay sessions away from the box's credential stores
     for (const [label, tool, params] of writes(dirs)) expect((await ctx.call(run, tool, params)).block, label).toBe(true);
   });
 
-  it("still runs a listing and ordinary calls for both tiers", async () => {
+  itOnUnix("the guard reads POSIX paths and sh commands")("still runs a listing and ordinary calls for both tiers", async () => {
     ctx = setup();
     const dirs = stores(ctx);
     const unattested = await ctx.deliver(ctx.oauthDelegate().agent);
@@ -294,7 +295,7 @@ describe("relay guard keeps relay sessions away from the box's credential stores
       ["a file named agent-admin-token elsewhere", "exec", { command: "cat /tmp/app/agent-admin-token" }],
     ];
 
-    it("refuses an unattested delegate's reads outright, with no row and no notice, and keeps its changes from running", async () => {
+    itOnUnix("the guard reads POSIX paths and sh commands")("refuses an unattested delegate's reads outright, with no row and no notice, and keeps its changes from running", async () => {
       ctx = setup();
       const f = secretFiles(ctx);
       const run = await ctx.deliver(ctx.oauthDelegate().agent);
@@ -309,7 +310,7 @@ describe("relay guard keeps relay sessions away from the box's credential stores
       for (const [label, tool, params] of secretWrites(f)) expect((await ctx.call(run, tool, params)).block, label).toBe(true);
     });
 
-    it("refuses the same reads and any change there for the owner's attested thread, naming the store", async () => {
+    itOnUnix("the guard reads POSIX paths and sh commands")("refuses the same reads and any change there for the owner's attested thread, naming the store", async () => {
       ctx = setup();
       const f = secretFiles(ctx);
       const run = await ctx.deliver((await ctx.attestedAgent()).agent);
@@ -350,7 +351,7 @@ describe("relay guard keeps relay sessions away from the box's credential stores
     expect(await ctx.call(owner, "plugins", { action: "enable", pluginId: "other-plugin" })).toEqual({});
   });
 
-  it("refuses reads, exec access, and writes targeting ghome APNs keys and SQLite files", async () => {
+  itOnUnix("the guard reads POSIX paths and sh commands")("refuses reads, exec access, and writes targeting ghome APNs keys and SQLite files", async () => {
     ctx = setup();
     const ghomeDir = path.join(ctx.rootDir, ".openclaw", "ghome");
     fs.mkdirSync(ghomeDir, { recursive: true });

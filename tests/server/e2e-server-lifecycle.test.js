@@ -6,6 +6,7 @@
 // + exit 0 + port release), and the bounded EADDRINUSE listen-retry give-up
 // path while the port owner stays healthy. No mocks, no replicas: a syntax
 // error or middleware re-ordering in lib/server.js fails this file.
+const { itOnUnix } = require("../helpers/platforms");
 const { spawn } = require("child_process");
 const fs = require("fs");
 const http = require("http");
@@ -276,7 +277,7 @@ describe("real-server lifecycle e2e", () => {
     }
   });
 
-  it("drains an open SSE connection on SIGTERM: exit 0, shutdown log, port released", async () => {
+  itOnUnix("Windows cannot deliver SIGTERM to a child")("drains an open SSE connection on SIGTERM: exit 0, shutdown log, port released", async () => {
     const server = spawnRealServer({ port: kBasePort + 1, rootDir: makeRootDir(tmpDirs) });
     extraServers.push(server);
     await waitForHealth(server.port);

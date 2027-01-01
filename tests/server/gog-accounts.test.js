@@ -9,8 +9,15 @@ const {
   getDetectedGogAccounts,
   resetDetectedGogAccountsForTests,
 } = require("../../lib/server/gog-accounts");
+const { kIsWindows } = require("../helpers/platforms");
 
 const { execFileCmd } = createCommands({ gatewayEnv: () => ({}) });
+// Windows cannot start a "#!" script, so node runs the fake gog there. A gog
+// that is not there still goes to execFile, to fail as a missing program.
+const runGog = kIsWindows
+  ? (file, args, options) =>
+      fs.existsSync(file) ? execFileCmd(process.execPath, [file, ...args], options) : execFileCmd(file, args, options)
+  : execFileCmd;
 
 describe("server/gog-accounts", () => {
   let scratchDir;
@@ -41,7 +48,7 @@ describe("server/gog-accounts", () => {
     JSON.parse(fs.readFileSync(path.join(scratchDir, "capture.json"), "utf8"));
   const refresh = (gogBin, extra = {}) =>
     refreshDetectedGogAccounts({
-      execFileCmd,
+      execFileCmd: runGog,
       gogBin,
       openclawDir: path.join(scratchDir, "openclaw"),
       keyringPassword: "test-keyring-pass",

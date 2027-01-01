@@ -1,6 +1,8 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { kIsWindows } = require("../helpers/platforms");
+const { toPosixPath } = require("../helpers/posix-paths");
 
 const {
   buildToolsMissingNotice,
@@ -24,9 +26,24 @@ const kContainerB = "b".repeat(32);
 const kContainerC = "c".repeat(32);
 const kStart = Date.parse("2026-11-09T08:00:00.000Z");
 
+// Windows never reports an execute bit, so there the scan reads the mode each
+// file was installed with.
+const kPlainFiles = new Set();
+const modeFs = !kIsWindows
+  ? fs
+  : {
+      ...fs,
+      statSync: (target) => {
+        const stat = fs.statSync(target);
+        if (stat.isFile() && !kPlainFiles.has(target)) stat.mode |= 0o111;
+        return stat;
+      },
+    };
+
 const install = (dir, name, mode = 0o755) => {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, name), "#!/bin/sh\n", { mode });
+  if (!(mode & 0o111)) kPlainFiles.add(path.join(dir, name));
 };
 
 const makeBox = () => {
@@ -61,6 +78,7 @@ const createInventory = (box, containerId, overrides = {}) => {
     runSkillsCheck,
     notify,
     now: () => box.clock,
+    fsModule: modeFs,
     setTimeoutFn: (fn, ms) => {
       const timer = { fn, ms, unref: vi.fn() };
       timers.push(timer);
@@ -139,28 +157,31 @@ describe("tool-inventory: snapshotCommands", () => {
     install(two, "ffmpeg");
     install(two, "notes.txt", 0o644);
     fs.mkdirSync(path.join(two, "subdir"));
-    expect(snapshotCommands([one, path.join(root, "missing"), two])).toEqual(["ffmpeg", "zstd"]);
+    expect(snapshotCommands([one, path.join(root, "missing"), two], { fsModule: modeFs })).toEqual(["ffmpeg", "zstd"]);
   });
 
   it("returns null past its deadline, so a partial list is never recorded", () => {
     const dir = makeDir();
     install(dir, "tree");
     let clock = 0;
-    expect(snapshotCommands([dir], { now: () => (clock += 1000), deadlineAt: 500 })).toBeNull();
+    expect(snapshotCommands([dir], { fsModule: modeFs, now: () => (clock += 1000), deadlineAt: 500 })).toBeNull();
   });
 
   it("never records a name that could carry markup or a line break into a notice", () => {
     const dir = makeDir();
-    for (const name of ["pg_dump", "python3.12", "g++", "evil\nname", "[x](https:", "*bold*", "-flag"]) install(dir, name);
-    expect(snapshotCommands([dir])).toEqual(["g++", "pg_dump", "python3.12"]);
+    const names = ["pg_dump", "python3.12", "g++", "evil\nname", "[x](https:", "*bold*", "-flag"];
+    // Windows cannot create some of these files, so the listing is faked there.
+    const listing = { readdirSync: () => names, statSync: () => ({ isFile: () => true, mode: 0o755 }) };
+    if (!kIsWindows) for (const name of names) install(dir, name);
+    expect(snapshotCommands([dir], kIsWindows ? { fsModule: listing } : {})).toEqual(["g++", "pg_dump", "python3.12"]);
   });
 
   it("reads the gateway's PATH plus the dirs OpenClaw appends for skills, without relative, empty or node_modules entries", () => {
     const dirs = resolveGatewayPathDirs({
-      PATH: ["/app/node_modules/.bin", "/usr/local/bin", "", "bin", "/usr/bin"].join(path.delimiter),
+      PATH: [path.normalize("/app/node_modules/.bin"), "/usr/local/bin", "", "bin", "/usr/bin"].join(path.delimiter),
       HOME: "/data",
       PNPM_HOME: "/opt/pnpm",
-    });
+    }).map(toPosixPath);
     expect(dirs.slice(0, 3)).toEqual(["/usr/bin", "/bin", "/usr/local/bin"]);
     expect(dirs).toEqual(expect.arrayContaining([
       "/home/linuxbrew/.linuxbrew/bin",

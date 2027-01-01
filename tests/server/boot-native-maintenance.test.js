@@ -10,6 +10,7 @@ const { createGatewayLifecycleLock } = require("../../lib/server/gateway-lifecyc
 const { setBootPhase, getBootPhase } = require("../../lib/server/boot-phase");
 const { normalizeBootConfig } = require("../../lib/server/boot-config-normalization");
 const { kUsageTrackerPluginPath } = require("../../lib/server/usage-tracker-config");
+const { kIsWindows } = require("../helpers/platforms");
 
 describe("boot native maintenance runs once per OpenClaw build", () => {
   let root;
@@ -567,7 +568,8 @@ describe("admitted boot native maintenance", () => {
       const deadline = Date.now() + 5_000;
       while (!fs.existsSync(pidFile) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10));
       expect(fs.existsSync(pidFile)).toBe(true);
-      expect(processGroupHasWriters(pid)).toBe(true);
+      // Windows has no process groups to ask about.
+      if (!kIsWindows) expect(processGroupHasWriters(pid)).toBe(true);
       const response = await fetch(`http://127.0.0.1:${server.address().port}`);
       expect(await response.text()).toBe("setup available");
       controller.abort();

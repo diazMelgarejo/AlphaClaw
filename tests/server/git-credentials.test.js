@@ -7,6 +7,7 @@ const { createManagedGitCredentials } = require("../../lib/server/git-credential
 const { createGitPushChecks } = require("../../lib/server/git-push-checks");
 const { normalizeGitCredentialsConfig, resolveGitCredentialRoute, repoOfPath } = require("../../lib/server/git-credential-routes");
 const { startGitHttpServer } = require("./helpers/git-http-server");
+const { itOnUnix } = require("../helpers/platforms");
 
 // GST-3351: a box's global git config ran every github.com credential through
 // one credential store whose "erase" did nothing. git runs "store" on every
@@ -89,7 +90,7 @@ const makeRepo = async (ctx, repo) => {
 };
 
 describe("managed GitHub credential helper", () => {
-  it("replaces a store that keeps sending the last token that worked, so each repository pushes with its own token and nothing is stored", async () => {
+  itOnUnix("the managed git helper is a shell script at a POSIX path")("replaces a store that keeps sending the last token that worked, so each repository pushes with its own token and nothing is stored", async () => {
     const ctx = await setup({ routes: [{ repo: "acme/app", tokenEnv: "PUSH_TOKEN" }] });
     server = await startGitHttpServer({ projectRoot: ctx.projects, tokens: { [kWriteToken]: "write", [kReadToken]: "read" } });
     const store = path.join(ctx.home, ".git-credentials");
@@ -138,7 +139,7 @@ describe("managed GitHub credential helper", () => {
     expect(logged[0].access).toBe("write");
   });
 
-  it("keeps the global github.com section at exactly its helper, backs up what it replaces, and tells the owner once", async () => {
+  itOnUnix("the managed git helper is a shell script at a POSIX path")("keeps the global github.com section at exactly its helper, backs up what it replaces, and tells the owner once", async () => {
     const ctx = await setup({ routes: [{ repo: "acme/*", tokenEnv: "PUSH_TOKEN" }] });
     // What gh auth setup-git writes, after an unscoped store helper.
     await git(ctx.root, ["config", "--global", "credential.helper", "store"], ctx.env);
@@ -172,7 +173,7 @@ describe("managed GitHub credential helper", () => {
     for (const line of ctx.logged) expect(line).not.toContain("gh auth");
   });
 
-  it("rewrites the file a symlinked global config points to by renaming a finished copy over it", async () => {
+  itOnUnix("the managed git helper is a shell script at a POSIX path")("rewrites the file a symlinked global config points to by renaming a finished copy over it", async () => {
     const ctx = await setup({ routes: [{ repo: "acme/*", tokenEnv: "PUSH_TOKEN" }] });
     const real = path.join(ctx.root, "dotfiles", "gitconfig");
     fs.mkdirSync(path.dirname(real), { recursive: true });
@@ -188,7 +189,7 @@ describe("managed GitHub credential helper", () => {
     expect(fs.readdirSync(path.dirname(real))).toEqual(["gitconfig"]);
   });
 
-  it("answers github.com by repository path from the routes, with tokens from the env or the .env file, and never stores or erases", async () => {
+  itOnUnix("the managed git helper is a shell script at a POSIX path")("answers github.com by repository path from the routes, with tokens from the env or the .env file, and never stores or erases", async () => {
     const ctx = await setup({
       routes: [
         { repo: "acme/app", tokenEnv: "PUSH_TOKEN" },
@@ -222,7 +223,7 @@ describe("managed GitHub credential helper", () => {
     expect(JSON.stringify(fs.readdirSync(ctx.root, { recursive: true }).sort())).toBe(before);
   });
 
-  it("takes a .env token from the last non-empty line, as boot and reload do", async () => {
+  itOnUnix("the managed git helper is a shell script at a POSIX path")("takes a .env token from the last non-empty line, as boot and reload do", async () => {
     const ctx = await setup({
       routes: [
         { repo: "beta/*", tokenEnv: "FILE_TOKEN" },
@@ -235,7 +236,7 @@ describe("managed GitHub credential helper", () => {
     expect(await fill(ctx, "https://github.com/blank/notes.git")).toMatchObject({ ok: false, password: "" });
   });
 
-  it("in preview writes no git config and tests each checkout's push path with the managed helper alone", async () => {
+  itOnUnix("the managed git helper is a shell script at a POSIX path")("in preview writes no git config and tests each checkout's push path with the managed helper alone", async () => {
     const ctx = await setup({ manageGlobalConfig: false, routes: [{ repo: "acme/app", tokenEnv: "PUSH_TOKEN" }] });
     server = await startGitHttpServer({ projectRoot: ctx.projects, tokens: { [kWriteToken]: "write", [kReadToken]: "read" } });
     const preview = ctx.makeManaged(server.url);

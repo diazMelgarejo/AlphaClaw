@@ -8,6 +8,7 @@ const { openBridgeStore } = require("../../lib/server/relay/bridge-store");
 const { openArchiveStore } = require("../../lib/server/relay/brain-archive/store");
 const { planRetention } = require("../../lib/server/copy-retention");
 const { provisionRelay } = require("../../lib/server/relay/provision");
+const { expectMode } = require("../helpers/platforms");
 
 describe("relay backup", () => {
   let root;
@@ -36,8 +37,8 @@ describe("relay backup", () => {
     expect(result.ok).toBe(true);
     expect(path.basename(result.path)).toBe("2026-11-06T10-00-00.000Z-relay-backup");
     expect(Object.keys(result.files).sort()).toEqual(["bridge.db", "internal.secret", "relaycast.db", "secrets.json"]);
-    expect(fs.statSync(result.path).mode & 0o777).toBe(0o700);
-    for (const name of Object.keys(result.files)) expect(fs.statSync(path.join(result.path, name)).mode & 0o777).toBe(0o600);
+    expectMode(result.path, 0o700);
+    for (const name of Object.keys(result.files)) expectMode(path.join(result.path, name), 0o600);
     const copy = new DatabaseSync(path.join(result.path, "relaycast.db"), { readOnly: true });
     expect(copy.prepare("SELECT text FROM messages").get().text).toBe("hello");
     copy.close();

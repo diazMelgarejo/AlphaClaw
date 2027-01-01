@@ -130,6 +130,8 @@ const bootBox = async ({ hold, installed }) => {
   const status = watchdog.getStatus();
   const incident = db.getOpenIncident();
   watchdog.stop();
+  // Windows cannot remove a folder that holds an open database.
+  db.closeWatchdogDb();
   fs.rmSync(box.root, { recursive: true, force: true });
   return {
     info,

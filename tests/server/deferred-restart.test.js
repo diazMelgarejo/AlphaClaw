@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { readClampedNonNegativeEnvNumber } = require("../../lib/server/utils/number");
 const { kDeploymentOnlyEnvKeys } = require("../../lib/server/deployment-only-env");
 const { parseDeferredRestartEnv } = require("../../lib/server/constants");
+const { expectMode } = require("../helpers/platforms");
 const {
   resolveRestartAttribution,
   deriveRestartAttribution,
@@ -183,7 +184,7 @@ describe("restart-intent-store durability, migration, boot reconciliation, and D
     expect(fs.existsSync(legacyPath)).toBe(false);
     const intentFile = path.join(dir, kRestartIntentFileName);
     expect(fs.existsSync(intentFile)).toBe(true);
-    expect(fs.statSync(intentFile).mode & 0o777).toBe(0o600);
+    expectMode(intentFile, 0o600);
     expect(store.getActiveIntent()).toMatchObject({ mode: "at", state: "waiting", at: futureAt });
 
     // Cancel timed schedule, then admit idle + fill 64 distinct aliases -> 65th fails with 429

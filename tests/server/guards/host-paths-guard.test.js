@@ -7,6 +7,7 @@ import {
   fingerprintHostPath,
   kGuardedHostPaths,
 } from "../../setup-host-paths-guard.js";
+import { kIsWindows } from "../../helpers/platforms.js";
 
 describe("tests/setup-host-paths-guard", () => {
   let dir;
@@ -54,12 +55,13 @@ describe("tests/setup-host-paths-guard", () => {
     expect(fingerprintHostPath(target)).not.toBe(before);
 
     fs.writeFileSync(target, "one");
+    // Windows has no permission bits for chmod to change.
     fs.chmodSync(target, 0o700);
-    expect(fingerprintHostPath(target)).not.toBe(before);
+    if (!kIsWindows) expect(fingerprintHostPath(target)).not.toBe(before);
 
     fs.rmSync(target);
     fs.symlinkSync("/usr/bin/git", target);
-    expect(fingerprintHostPath(target)).toBe("symlink:/usr/bin/git");
+    expect(fingerprintHostPath(target)).toBe(`symlink:${path.normalize("/usr/bin/git")}`);
 
     fs.rmSync(target);
     expect(fingerprintHostPath(target)).toBe("absent");

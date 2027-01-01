@@ -1,5 +1,6 @@
 const { createDiskFullHold } = require("../../lib/server/watchdog-disk-full");
 const { describeDiskFull, measureFullestDisk } = require("../../lib/server/disk-full");
+const { toFakePath } = require("../helpers/posix-paths");
 const { classifyGatewayCrash } = require("../../lib/server/gateway-crash-cause");
 const { summarizeDoctorResult } = require("../../lib/server/doctor-outcome");
 const { describeDoctorFailure } = require("../../lib/server/doctor-plain-language");
@@ -51,8 +52,9 @@ describe("disk-full measurement and copy", () => {
     const statfs = vi.fn((target) =>
       target === "/data/.openclaw" ? { bavail: 5, bsize: kMb } : { bavail: 900, bsize: kMb },
     );
-    const fsModule = { statSync: (target) => ({ isDirectory: () => target !== "/tmp/missing" }) };
-    expect(measureFullestDisk(["/data/.openclaw", "/tmp/missing/child"], { statfs, fsModule })).toEqual({
+    const fsModule = { statSync: (target) => ({ isDirectory: () => toFakePath(target) !== "/tmp/missing" }) };
+    const options = { statfs: (target) => statfs(toFakePath(target)), fsModule };
+    expect(measureFullestDisk(["/data/.openclaw", "/tmp/missing/child"], options)).toEqual({
       dir: "/data/.openclaw",
       freeBytes: 5 * kMb,
     });

@@ -10,6 +10,7 @@ const {
   acquireWriterLock,
   resolveWriterLockPath,
 } = require("../../lib/cli/git-writer-lock");
+const { itOnUnix } = require("../helpers/platforms");
 
 // Issue #140, against real git: the sync shares the checkout with other
 // writers, so it must commit only its own candidates, integrate a moved
@@ -393,7 +394,7 @@ describe("git-sync against real git (issue #140)", () => {
       }
     };
 
-    it("commits, updates and deletes a file whose name is not valid UTF-8", () => {
+    itOnUnix("NTFS cannot hold a name that is not valid UTF-8")("commits, updates and deletes a file whose name is not valid UTF-8", () => {
       if (!writeRaw("workspace", kLatin1Name, "v1\n")) return;
       const expected = `workspace/${kLatin1Name.toString("latin1")}`;
 
@@ -409,7 +410,7 @@ describe("git-sync against real git (issue #140)", () => {
       expect(sh(live, ["status", "--porcelain"])).toBe("");
     });
 
-    it("takes a non-UTF-8 name on the very first commit", () => {
+    itOnUnix("NTFS cannot hold a name that is not valid UTF-8")("takes a non-UTF-8 name on the very first commit", () => {
       fs.rmSync(remote, { recursive: true, force: true });
       sh(root, ["init", "-q", "-b", "main", "--bare", remote]);
       const fresh = path.join(root, "fresh");
@@ -627,7 +628,8 @@ describe("git-sync against real git (issue #140)", () => {
 
       it("keeps the writer lock and the in-progress check on the real gitdir", () => {
         const lockPath = resolveWriterLockPath({ git: createRunner(managed), openclawDir: managed });
-        expect(fs.realpathSync(path.dirname(lockPath))).toBe(fs.realpathSync(realGitDir()));
+        // git prints long names, TEMP may hold short ones; .native expands them.
+        expect(fs.realpathSync.native(path.dirname(lockPath))).toBe(fs.realpathSync.native(realGitDir()));
         fs.writeFileSync(path.join(realGitDir(), "MERGE_HEAD"), `${managedGit(["rev-parse", "HEAD"]).trim()}\n`);
         write(managed, "workspace/notes.md", "b\n");
 
@@ -669,7 +671,7 @@ describe("git-sync against real git (issue #140)", () => {
         "?? state/workspace/big.bin",
       ]);
       const lockPath = resolveWriterLockPath({ git: createRunner(stateDir), openclawDir: stateDir });
-      expect(fs.realpathSync(path.dirname(lockPath))).toBe(fs.realpathSync(path.join(outer, ".git")));
+      expect(fs.realpathSync.native(path.dirname(lockPath))).toBe(fs.realpathSync.native(path.join(outer, ".git")));
     });
   });
 
@@ -908,7 +910,7 @@ describe("git-sync against real git (issue #140)", () => {
         env: { ...process.env, ...kGitEnv, ...(literalPathspecs ? { GIT_LITERAL_PATHSPECS: "1" } : {}) },
       });
 
-    it("commits and pushes 15,000 new files whose status listing is over 1 MiB", () => {
+    itOnUnix("writing 15,000 files takes minutes on Windows")("commits and pushes 15,000 new files whose status listing is over 1 MiB", () => {
       writeBulk();
       const listing = sh(live, ["status", "--porcelain=v1", "-z", "--untracked-files=all"], { maxBuffer: kGitMaxBufferBytes });
       expect(listing.length).toBeGreaterThan(1024 * 1024);
@@ -920,7 +922,7 @@ describe("git-sync against real git (issue #140)", () => {
       expect(pushed.trim().split("\n")).toHaveLength(kBulkFiles + 2);
     }, 120_000);
 
-    it("stores a short sentence, never git's stdout, when git's output overflows or git fails without stderr", () => {
+    itOnUnix("writing 15,000 files takes minutes on Windows")("stores a short sentence, never git's stdout, when git's output overflows or git fails without stderr", () => {
       writeBulk();
 
       const overflow = sync({ git: defaultBufferGit });

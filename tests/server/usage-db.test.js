@@ -3,6 +3,7 @@ const os = require("os");
 const path = require("path");
 const { DatabaseSync } = require("node:sqlite");
 const { deriveCostBreakdown } = require("../../lib/server/cost-utils");
+const { expectMode } = require("../helpers/platforms");
 
 const loadUsageDb = () => {
   const modulePath = require.resolve("../../lib/server/db/usage");
@@ -557,7 +558,7 @@ describe("server/usage-db", () => {
     const dbPath = path.join(rootDir, "db", "usage.db");
     for (const candidate of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) {
       if (!fs.existsSync(candidate)) continue;
-      expect(fs.statSync(candidate).mode & 0o777).toBe(0o600);
+      expectMode(candidate, 0o600);
     }
   });
 });

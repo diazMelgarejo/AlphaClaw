@@ -404,7 +404,10 @@ describe("relay bridge: a background media task in the owner's own thread (GST-3
     db.close();
     const store = openBridgeStore({ dbPath, now: () => 1 });
     try {
-      const columns = new DatabaseSync(dbPath).prepare("PRAGMA table_info(relay_messages)").all().map((column) => column.name);
+      const reader = new DatabaseSync(dbPath);
+      const columns = reader.prepare("PRAGMA table_info(relay_messages)").all().map((column) => column.name);
+      // Windows cannot remove a folder while a database in it is open.
+      reader.close();
       expect(columns).toEqual(expect.arrayContaining(["media_wait_until", "media_answer_key"]));
     } finally {
       store.close();

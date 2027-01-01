@@ -7,6 +7,7 @@ const request = require("supertest");
 const { createAsyncMutex } = require("../../lib/server/utils/async-mutex");
 const { resetConfigUnreadableNotesForTests } = require("../../lib/server/utils/config-unreadable");
 const { resolveGithubRepoUrl, resolveModelProvider } = require("../../lib/server/helpers");
+const { expectMode } = require("../helpers/platforms");
 
 const kModulePathsToClear = [
   "../../lib/server/constants",
@@ -464,7 +465,7 @@ describe("onboarding strict .env fail-closed behavior", () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ ok: true });
     expect(fs.existsSync(harness.envFilePath)).toBe(true);
-    expect(fs.statSync(harness.envFilePath).mode & 0o777).toBe(0o600);
+    expectMode(harness.envFilePath, 0o600);
     expect(harness.envMod.readEnvFileStrict()).toEqual([
       { key: "GITHUB_TOKEN", value: "fixture-val" },
       { key: "GITHUB_WORKSPACE_REPO", value: "fixture/work" },

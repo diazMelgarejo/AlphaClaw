@@ -2,6 +2,7 @@
 // lib/server.js hands to the watchdog's auto-repair and the startup medic:
 // pre-doctor backup, restore-guard around the run, and the
 // doctor_restored_stale_config short-circuit with the shared notification.
+const { itOnUnix } = require("../helpers/platforms");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -81,7 +82,7 @@ const heartbeatLines = (logger) =>
     .filter((line) => line.startsWith("[alphaclaw] doctor heartbeat "));
 
 describe("server/doctor-fix-runner", () => {
-  it("clears only the setgid bit on the state dir before doctor runs (OpenClaw 2026.11.5 on a 2775 /data)", async () => {
+  itOnUnix("Windows has no POSIX permission bits")("clears only the setgid bit on the state dir before doctor runs (OpenClaw 2026.11.5 on a 2775 /data)", async () => {
     const openclawDir = mkOpenclawDir();
     writeJson(openclawDir, "openclaw.json", { keep: 1 });
     fs.chmodSync(openclawDir, 0o2755);
@@ -101,7 +102,7 @@ describe("server/doctor-fix-runner", () => {
     expect(fs.statSync(openclawDir).mode & 0o7777).toBe(0o700);
   });
 
-  it("sets the sticky bit on a group-writable parent of the state dir before doctor runs (OpenClaw 2026.11.10 on a 2775 /data)", async () => {
+  itOnUnix("Windows has no POSIX permission bits")("sets the sticky bit on a group-writable parent of the state dir before doctor runs (OpenClaw 2026.11.10 on a 2775 /data)", async () => {
     const parent = mkOpenclawDir();
     const openclawDir = path.join(parent, ".openclaw");
     fs.mkdirSync(openclawDir, { mode: 0o700 });
@@ -144,7 +145,7 @@ describe("server/doctor-fix-runner", () => {
     };
   };
 
-  it("never changes the folder a symlink points at when a parent is swapped for one between the check and the change", async () => {
+  itOnUnix("Windows has no POSIX permission bits")("never changes the folder a symlink points at when a parent is swapped for one between the check and the change", async () => {
     const root = fs.realpathSync(mkOpenclawDir());
     const parent = path.join(root, "data");
     const openclawDir = path.join(parent, ".openclaw");
@@ -165,7 +166,7 @@ describe("server/doctor-fix-runner", () => {
     expect(fs.statSync(path.join(root, "data-moved")).mode & 0o7777).toBe(0o2775);
   });
 
-  it("leaves a folder alone and says so when the opened handle is not the folder that was checked", async () => {
+  itOnUnix("Windows has no POSIX permission bits")("leaves a folder alone and says so when the opened handle is not the folder that was checked", async () => {
     const parent = fs.realpathSync(mkOpenclawDir());
     const openclawDir = path.join(parent, ".openclaw");
     fs.mkdirSync(openclawDir, { mode: 0o700 });
@@ -187,7 +188,7 @@ describe("server/doctor-fix-runner", () => {
     );
   });
 
-  it("never follows a <state>/tmp symlink: its target keeps its mode, and the walk starts at the state dir", async () => {
+  itOnUnix("Windows has no POSIX permission bits")("never follows a <state>/tmp symlink: its target keeps its mode, and the walk starts at the state dir", async () => {
     const root = fs.realpathSync(mkOpenclawDir());
     const openclawDir = path.join(root, ".openclaw");
     fs.mkdirSync(openclawDir, { mode: 0o700 });
@@ -203,7 +204,7 @@ describe("server/doctor-fix-runner", () => {
     expect(fs.statSync(openclawDir).mode & 0o7777).toBe(0o755);
   });
 
-  it("covers the state dir and its tmp folder: a 0775 state dir under a 2775 parent leaves no group-writable, non-sticky folder above OpenClaw's private temp root", async () => {
+  itOnUnix("Windows has no POSIX permission bits")("covers the state dir and its tmp folder: a 0775 state dir under a 2775 parent leaves no group-writable, non-sticky folder above OpenClaw's private temp root", async () => {
     const parent = fs.realpathSync(mkOpenclawDir());
     const openclawDir = path.join(parent, ".openclaw");
     fs.mkdirSync(path.join(openclawDir, "tmp"), { recursive: true });
@@ -1084,7 +1085,7 @@ describe("server/doctor-fix-runner lock recovery cancellation (GST-6815)", () =>
     },
   );
 
-  it("drains an active detached recover-lock helper process group on shutdown before cleanup settles", async () => {
+  itOnUnix("Windows has no process groups")("drains an active detached recover-lock helper process group on shutdown before cleanup settles", async () => {
     const openclawDir = mkOpenclawDir();
     const binDir = mkOpenclawDir();
     writeStaleForeignLock(openclawDir);

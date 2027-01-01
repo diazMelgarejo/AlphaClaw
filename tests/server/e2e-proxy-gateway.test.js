@@ -22,6 +22,7 @@
 // these cases prove transport and routing selection, not the config
 // migration (gateway.test.js, control-ui-mount.test.js and the live tier do).
 
+const { kIsWindows } = require("../helpers/platforms");
 const { spawn } = require("child_process");
 const crypto = require("crypto");
 const fs = require("fs");
@@ -511,7 +512,8 @@ describe("gateway proxy real-process e2e", () => {
     await removeTmpDir(tmpDir);
     // The graceful drain contract: SIGTERM exits 0 inside the 10s deadline
     // even after this file exercised every proxy failure mode.
-    if (exitResult && exitResult !== "timeout") {
+    // Windows ends the child outright, so it has no exit code to check there.
+    if (!kIsWindows && exitResult && exitResult !== "timeout") {
       expect(exitResult.code).toBe(0);
     }
   }, 20000);
@@ -1467,7 +1469,8 @@ describe("gateway proxy real-process e2e (ALPHACLAW_CONTROL_UI_MOUNT=legacy)", (
   afterAll(async () => {
     const exitResult = await stopServerChild(server);
     await removeTmpDir(tmpDir);
-    if (exitResult && exitResult !== "timeout") {
+    // Windows ends the child outright, so it has no exit code to check there.
+    if (!kIsWindows && exitResult && exitResult !== "timeout") {
       expect(exitResult.code).toBe(0);
     }
   }, 20000);
@@ -1519,7 +1522,8 @@ describe("logout closes open sockets (real process)", () => {
   afterAll(async () => {
     const exitResult = await stopServerChild(server);
     await removeTmpDir(tmpDir);
-    if (exitResult && exitResult !== "timeout") {
+    // Windows ends the child outright, so it has no exit code to check there.
+    if (!kIsWindows && exitResult && exitResult !== "timeout") {
       expect(exitResult.code).toBe(0);
     }
   }, 20000);
@@ -1552,9 +1556,12 @@ describe("logout closes open sockets (real process)", () => {
     const terminal = await openSocket("/api/watchdog/terminal/ws", "session");
     const chat = await openSocket("/api/ws/chat", "hello");
 
-    terminal.ws.send(JSON.stringify({ type: "input", data: `touch '${beforeMarker}'\n` }));
-    for (let i = 0; i < 100 && !fs.existsSync(beforeMarker); i += 1) await sleep(100);
-    expect(fs.existsSync(beforeMarker)).toBe(true);
+    // The web terminal runs /bin/bash, so Windows checks only the socket closes.
+    if (!kIsWindows) {
+      terminal.ws.send(JSON.stringify({ type: "input", data: `touch '${beforeMarker}'\n` }));
+      for (let i = 0; i < 100 && !fs.existsSync(beforeMarker); i += 1) await sleep(100);
+      expect(fs.existsSync(beforeMarker)).toBe(true);
+    }
 
     // Paused, the client does not read the server's close frame, so it still
     // sends: the input reaches a socket the server is already closing.
@@ -1572,7 +1579,7 @@ describe("logout closes open sockets (real process)", () => {
     expect(await closedWithin(terminal)).toEqual({ code: 1000, reason: "Logged out" });
     expect(await closedWithin(chat)).toEqual({ code: 1000, reason: "Logged out" });
     await sleep(1000);
-    expect(fs.existsSync(afterMarker)).toBe(false);
+    if (!kIsWindows) expect(fs.existsSync(afterMarker)).toBe(false);
   }, 30000);
 
   // GST-1806: an open Control UI tunnel is a socket the session opened too.
@@ -1639,7 +1646,8 @@ describe("e2e: HTTPS canonical origin WS host/origin forwarding and gateway OAut
   afterAll(async () => {
     const exitResult = await stopServerChild(server);
     await removeTmpDir(tmpDir);
-    if (exitResult && exitResult !== "timeout") {
+    // Windows ends the child outright, so it has no exit code to check there.
+    if (!kIsWindows && exitResult && exitResult !== "timeout") {
       expect(exitResult.code).toBe(0);
     }
   }, 20000);

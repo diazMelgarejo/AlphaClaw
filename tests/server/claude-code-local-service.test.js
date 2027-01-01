@@ -1,4 +1,6 @@
 const { EventEmitter } = require("events");
+const path = require("path");
+const { posixFs } = require("../helpers/posix-paths");
 const {
   createClaudeCodeLocalService,
   composeOperatorPrompt,
@@ -145,7 +147,8 @@ const createService = ({ env = {}, driver, fsModule, runStream, spawnImpl, platf
     fsModule: fakeFs,
     service: createClaudeCodeLocalService({
       env,
-      fsModule: fakeFs,
+      // The fake is keyed by "/" paths; Windows builds "\\" ones.
+      fsModule: posixFs(fakeFs),
       tmux: fakeDriver,
       runStream: runStream || createFakeRunStream(),
       spawnImpl,
@@ -1575,7 +1578,7 @@ describe("claude-code-local service", () => {
       // hasScriptCommandImpl is a factory option; rebuild with it set.
       const service = createClaudeCodeLocalService({
         env,
-        fsModule: built.fsModule,
+        fsModule: posixFs(built.fsModule),
         tmux: driver,
         runStream: createFakeRunStream(),
         spawnImpl,
@@ -1977,7 +1980,7 @@ describe("claude-code-local service — fix wave PR 10 (F131, F133, F134, F135)"
     const logger = { log: vi.fn(), warn: vi.fn(), error: vi.fn() };
     const service = createClaudeCodeLocalService({
       env,
-      fsModule: fakeFs,
+      fsModule: posixFs(fakeFs),
       tmux: fakeDriver,
       runStream: createFakeRunStream(),
       logger,
@@ -2229,7 +2232,7 @@ describe("incident evidence (#76 B4)", () => {
     const line = service.getNotificationLine();
     expect(line).toContain("https://claude.ai/code/sess_abcdef123456");
     expect(line).toContain(" · Evidence: `INCIDENT-9.md`");
-    expect(line).not.toContain(kPaths.workspace);
+    expect(line).not.toContain(path.normalize(kPaths.workspace));
     expect(line).not.toContain("(updated)");
   });
 
@@ -2248,7 +2251,7 @@ describe("incident evidence (#76 B4)", () => {
     expect(fsModule.files.has(kBundlePath)).toBe(true);
     expect(fsModule.files.has(kClaudeMdPath)).toBe(true);
     await reachRunning(service, driver);
-    expect(service.getNotificationLine()).toContain(` · Evidence: \`${kBundlePath}\``);
+    expect(service.getNotificationLine()).toContain(` · Evidence: \`${path.join(kPaths.workspace, "INCIDENT-9.md")}\``);
   });
 
   it("live session + same fingerprint → appends ## Boot <n> with the newest boot report; no respawn, nothing typed into the pane", async () => {
@@ -2314,7 +2317,7 @@ describe("incident evidence (#76 B4)", () => {
       fingerprint: kFingerprint,
       operatorPrompt: "earlier hypothesis",
       dirs: { workspace: kPaths.workspace },
-      fsModule,
+      fsModule: posixFs(fsModule),
       logger: { warn: vi.fn() },
     });
     fsModule.files.set(

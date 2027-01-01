@@ -8,6 +8,8 @@ const {
   kOpenclawUpdateCopyTimeoutMs,
   kRootDir,
 } = require("../../lib/server/constants");
+const { expectMode, itOnUnix, kIsWindows } = require("../helpers/platforms");
+const { toPosixPath } = require("../helpers/posix-paths");
 const modulePath = require.resolve("../../lib/server/alphaclaw-version");
 const originalExec = childProcess.exec;
 const originalExecFile = childProcess.execFile;
@@ -580,14 +582,15 @@ describe("server/alphaclaw-version", () => {
       [
         "-af",
         `${path.join(stagedDir, "node_modules")}/.`,
-        expect.stringMatching(/\/node_modules\/$/),
+        // The product appends "/" to a native path.
+        expect.stringMatching(kIsWindows ? /\\node_modules\/$/ : /\/node_modules\/$/),
       ],
       expect.objectContaining({ timeout: kOpenclawUpdateCopyTimeoutMs }),
       expect.any(Function),
     );
   });
 
-  it("copies the staged tree with the argv cp: dotfiles, symlinks and an existing dest (real fs)", async () => {
+  itOnUnix("replays a cp command on a folder with quotes in its name")("copies the staged tree with the argv cp: dotfiles, symlinks and an existing dest (real fs)", async () => {
     const execMock = vi.fn((cmd, opts, callback) => {
       callback(null, "added 1 package", "");
     });
@@ -1431,8 +1434,8 @@ describe("server/alphaclaw-version", () => {
       expect(fs.readFileSync(path.join(destModules, "alphaclaw", "package.json"), "utf8")).toBe('{"version":"2.0.0"}');
       expect(fs.readFileSync(path.join(destModules, "other", "keep.txt"), "utf8")).toBe("kept");
       expect(fs.existsSync(path.join(destModules, ".package-lock.json"))).toBe(true);
-      expect(fs.readlinkSync(path.join(destModules, ".bin", "alphaclaw"))).toBe("../alphaclaw/new-bin.js");
-      expect(fs.readlinkSync(path.join(destModules, ".bin", "other-cli"))).toBe("../other/cli.js");
+      expect(toPosixPath(fs.readlinkSync(path.join(destModules, ".bin", "alphaclaw")))).toBe("../alphaclaw/new-bin.js");
+      expect(toPosixPath(fs.readlinkSync(path.join(destModules, ".bin", "other-cli")))).toBe("../other/cli.js");
       expect(fs.readdirSync(installRoot)).toEqual(["node_modules"]);
 
       // Simulate a failure on the second rename (stage -> dest): backup must roll back to dest.
@@ -1503,8 +1506,8 @@ describe("server/alphaclaw-version", () => {
       });
       const result = await service.updateAlphaclaw();
       expect(result.status).toBe(200);
-      expect(fs.statSync(privateDir).mode & 0o777).toBe(0o700);
-      expect(fs.statSync(path.join(privateDir, "item.txt")).mode & 0o777).toBe(0o600);
+      expectMode(privateDir, 0o700);
+      expectMode(path.join(privateDir, "item.txt"), 0o600);
     } finally {
       fs.rmSync(installRoot, { recursive: true, force: true });
     }
@@ -1587,16 +1590,26 @@ describe("server/alphaclaw-version", () => {
       { mode: 0o755 },
     );
 
+    // Windows cannot start a "#!" script, so run the fake npm through node there.
+    const preloadPath = path.join(scratchDir, "run-fake-npm.js");
+    if (kIsWindows) {
+      fs.writeFileSync(
+        preloadPath,
+        `const cp = require("child_process"); const real = cp.execFileSync; cp.execFileSync = (file, args, opts) => file === "npm" ? real(process.execPath, [${JSON.stringify(path.join(fakeNpmDir, "npm"))}, ...args], opts) : real(file, args, opts);\n`,
+      );
+    }
+
     const binPath = path.resolve(__dirname, "../../bin/alphaclaw.js");
     try {
       const result = childProcess.spawnSync(
         process.execPath,
-        [binPath, "--root-dir", rootDir, "admin", "manifest", "--json"],
+        [...(kIsWindows ? ["--require", preloadPath] : []), binPath, "--root-dir", rootDir, "admin", "manifest", "--json"],
         {
           encoding: "utf8",
           env: {
             PATH: `${fakeNpmDir}${path.delimiter}${process.env.PATH || ""}`,
             HOME: rootDir,
+            USERPROFILE: rootDir,
             SETUP_PASSWORD: "secret-setup-password",
             GITHUB_TOKEN: "ghp_secret_boot_token",
             ANTHROPIC_API_KEY: "sk-ant-boot-secret",

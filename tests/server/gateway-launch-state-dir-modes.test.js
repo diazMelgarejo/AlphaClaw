@@ -2,6 +2,7 @@
 // state dir's modes OpenClaw 2026.11.10 needs on every launch, not only
 // before Doctor (v0.10.350). gateway.js reads its state dir from
 // ALPHACLAW_ROOT_DIR at load, so each launch runs in its own node process.
+const { kIsWindows } = require("../helpers/platforms");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -45,9 +46,12 @@ describe("gateway launch: the state dir's modes (v0.10.350)", () => {
     fs.chmodSync(rootDir, 0o2775);
     const { results, stdout } = prepareLaunches(rootDir, 1);
     expect(results).toEqual([{ result: { hookRan: false, reapplyOpenclawPackageAfterStop: false } }]);
-    expect(fs.statSync(openclawDir).mode & 0o7777).toBe(0o755);
-    expect(fs.statSync(rootDir).mode & 0o7777).toBe(0o3775);
-    expect(stdout).toContain(`[alphaclaw] gateway watchdog relaunch: set the sticky bit on ${rootDir} (02775 → 03775)`);
+    // Windows has no POSIX permission bits, so only the launch itself is checked there.
+    if (!kIsWindows) {
+      expect(fs.statSync(openclawDir).mode & 0o7777).toBe(0o755);
+      expect(fs.statSync(rootDir).mode & 0o7777).toBe(0o3775);
+      expect(stdout).toContain(`[alphaclaw] gateway watchdog relaunch: set the sticky bit on ${rootDir} (02775 → 03775)`);
+    }
     fs.chmodSync(rootDir, 0o755);
   });
 });

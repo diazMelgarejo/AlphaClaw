@@ -2,6 +2,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { execFileSync, spawn } = require("child_process");
+const { kIsWindows, itOnUnix } = require("../helpers/platforms");
 
 const { createSidecarService, readProcStartTime } = require("../../lib/server/sidecars");
 const { kDaemonizeHint } = require("../../lib/server/sidecars/supervisor");
@@ -234,7 +235,7 @@ describe("sidecar service (real processes)", () => {
     releaseHook();
   });
 
-  it("a bash guard runs in its own process group: stop kills it and what it spawned", async () => {
+  itOnUnix("needs process groups and /proc")("a bash guard runs in its own process group: stop kills it and what it spawned", async () => {
     const rootDir = makeRoot();
     const script = path.join(rootDir, "guard.sh");
     fs.writeFileSync(script, '#!/bin/bash\nsleep 300 &\necho "$!" > "$1"\nwait\n');
@@ -256,7 +257,7 @@ describe("sidecar service (real processes)", () => {
     expect(fs.existsSync(path.join(rootDir, "sidecars-state.json"))).toBe(false);
   });
 
-  it("escalates to SIGKILL when a sidecar ignores SIGTERM", async () => {
+  itOnUnix("Windows cannot ignore SIGTERM")("escalates to SIGKILL when a sidecar ignores SIGTERM", async () => {
     const { service, rootDir } = makeService({
       sidecars: [{ name: "stubborn", command: ["bash", "-c", "trap '' TERM; echo trapped-$$; while true; do sleep 0.1; done"], startAfter: "boot", stopTimeoutSeconds: 1 }],
     });
@@ -272,7 +273,8 @@ describe("sidecar service (real processes)", () => {
 
   it("restarts a crashing sidecar with backoff, alerts once on a crash loop and records events", async () => {
     const { service, events, notices, rootDir } = makeService({
-      sidecars: [{ name: "crashy", command: ["bash", "-c", "echo boom; exit 3"], startAfter: "boot" }],
+      // What a detached bash echoes on Windows never reaches the log.
+      sidecars: [{ name: "crashy", command: kIsWindows ? [process.execPath, "-e", "console.log('boom'); process.exit(3)"] : ["bash", "-c", "echo boom; exit 3"], startAfter: "boot" }],
     });
     await service.start();
     await waitFor(() => status(service, "crashy").crashLoop, 6000, "crash loop");
@@ -350,7 +352,7 @@ describe("sidecar service (real processes)", () => {
     expect(fs.readFileSync(logFile, "utf8")).toMatch(/alphaclaw: starting: /);
   });
 
-  it("stops the copy a previous AlphaClaw process left running, and never a reused pid", async () => {
+  itOnUnix("needs /proc")("stops the copy a previous AlphaClaw process left running, and never a reused pid", async () => {
     const rootDir = makeRoot();
     const leftover = spawn("sleep", ["300"], { detached: true, stdio: "ignore" });
     leftover.unref();

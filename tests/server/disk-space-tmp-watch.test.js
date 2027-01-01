@@ -3,6 +3,9 @@ const net = require("net");
 const os = require("os");
 const path = require("path");
 const { spawn } = require("child_process");
+const { itOnUnix, kIsWindows } = require("../helpers/platforms");
+
+const kNeedsProc = "needs /proc";
 
 const loadTmpWatch = () => require("../../lib/server/disk-space/temp-dir-watch");
 
@@ -101,7 +104,7 @@ describe("/tmp watch", () => {
     return child;
   };
 
-  it("fills past both lines: alerts once at the first, evicts oldest-first at the second until under the first, and logs each eviction", async () => {
+  itOnUnix(kNeedsProc)("fills past both lines: alerts once at the first, evicts oldest-first at the second until under the first, and logs each eviction", async () => {
     const h = harness();
     writeFile(path.join(h.root, "a.bin"), 2, 3 * kHourMs);
     await h.watch.tick();
@@ -136,7 +139,7 @@ describe("/tmp watch", () => {
     expect(h.messages()).toHaveLength(2);
   });
 
-  it("evicts at the eviction line even when the alert line is set above it, and keeps the alert line where eviction is off", async () => {
+  itOnUnix(kNeedsProc)("evicts at the eviction line even when the alert line is set above it, and keeps the alert line where eviction is off", async () => {
     const h = harness({ alertMiB: 5, evictMiB: 3 });
     writeFile(path.join(h.root, "a.bin"), 2, 3 * kHourMs);
     writeFile(path.join(h.root, "b.bin"), 1.5, 2 * kHourMs);
@@ -155,7 +158,7 @@ describe("/tmp watch", () => {
     expect(off.watch.getSnapshot()).toMatchObject({ alertBytes: 5 * kMiB, evictEnabled: false });
   });
 
-  it("never evicts a file a running process holds open, and names it and a deleted-but-open file in the alert", async () => {
+  itOnUnix(kNeedsProc)("never evicts a file a running process holds open, and names it and a deleted-but-open file in the alert", async () => {
     const h = harness();
     const held = writeFile(path.join(h.root, "held.bin"), 3, 5 * kHourMs);
     const ghost = writeFile(path.join(h.root, "ghost.bin"), 1, 4 * kHourMs);
@@ -175,7 +178,7 @@ describe("/tmp watch", () => {
     expect(h.events().filter((event) => event.details.kind === "tmp_evicted").map((event) => event.details.entry)).toEqual([path.join(h.root, "victim.bin")]);
   });
 
-  it("evicts a finished copy inside a directory whose other copy is still being written", async () => {
+  itOnUnix(kNeedsProc)("evicts a finished copy inside a directory whose other copy is still being written", async () => {
     const h = harness();
     writeFile(path.join(h.root, "xrs", "copy-1", "repo.tar"), 3, 20 * 60_000);
     const writing = writeFile(path.join(h.root, "xrs", "copy-2", "repo.tar"), 2.5);
@@ -189,7 +192,7 @@ describe("/tmp watch", () => {
     expect(h.messages()[0]).toContain("in use by pid " + writer.pid);
   });
 
-  it("never evicts AlphaClaw's or OpenClaw's own entries, the compile cache, pid, lock or socket files", async () => {
+  itOnUnix("needs /proc and a socket file")("never evicts AlphaClaw's or OpenClaw's own entries, the compile cache, pid, lock or socket files", async () => {
     const h = harness({ evictMiB: 4, overrides: {} });
     const old = 10 * kHourMs;
     writeFile(path.join(h.root, "alphaclaw-askpass-x1", "askpass"), 1, old);
@@ -257,7 +260,7 @@ describe("/tmp watch", () => {
     }
   });
 
-  it("evicts in the same sample while the owner alert is still being delivered", async () => {
+  itOnUnix(kNeedsProc)("evicts in the same sample while the owner alert is still being delivered", async () => {
     let release;
     const notify = vi.fn()
       .mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }))
@@ -271,7 +274,7 @@ describe("/tmp watch", () => {
     expect(h.kinds()).toContain("tmp_evicted");
   });
 
-  it("refuses to evict through a parent directory swapped for a symlink after the scan", async () => {
+  itOnUnix(kNeedsProc)("refuses to evict through a parent directory swapped for a symlink after the scan", async () => {
     const { scanTmpHolders } = loadTmpWatch();
     const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tmp-watch-outside-")));
     let scans = 0;
@@ -302,7 +305,7 @@ describe("/tmp watch", () => {
     }
   });
 
-  it("masks credentials in the command line of a process holding a /tmp file", async () => {
+  itOnUnix(kNeedsProc)("masks credentials in the command line of a process holding a /tmp file", async () => {
     const { scanTmpHolders } = loadTmpWatch();
     const h = harness();
     const procRoot = fs.mkdtempSync(path.join(os.tmpdir(), "tmp-watch-proc-"));
@@ -321,7 +324,8 @@ describe("/tmp watch", () => {
     }
   });
 
-  it.skipIf(process.getuid?.() === 0)("counts the holder scan incomplete when a process's maps or fd links cannot be read", () => {
+  // Not on Windows: chmod cannot make a file unreadable there.
+  it.skipIf(kIsWindows || process.getuid?.() === 0)("counts the holder scan incomplete when a process's maps or fd links cannot be read", () => {
     const { scanTmpHolders } = loadTmpWatch();
     const h = harness();
     const procRoot = fs.mkdtempSync(path.join(os.tmpdir(), "tmp-watch-proc-"));
@@ -370,7 +374,7 @@ describe("/tmp watch", () => {
     expect(h.messages()).toHaveLength(2);
   });
 
-  it("deletes OpenClaw's decompressed archive copies first, never moves them, and keeps one a process has open", async () => {
+  itOnUnix(kNeedsProc)("deletes OpenClaw's decompressed archive copies first, never moves them, and keeps one a process has open", async () => {
     const h = harness();
     const cache = path.join(h.root, "openclaw", "session-archive-read-cache");
     const older = writeFile(path.join(cache, `${"a".repeat(32)}-1-1.jsonl`), 1.5, kHourMs);
@@ -393,7 +397,7 @@ describe("/tmp watch", () => {
     expect(h.messages()[1]).toContain("• deleted 2 decompressed session-archive copies (3 MB) from `" + cache + "`; OpenClaw remakes any it reads again");
   });
 
-  it("keeps an archive copy a process opened while the watch was still walking the rest of /tmp", async () => {
+  itOnUnix(kNeedsProc)("keeps an archive copy a process opened while the watch was still walking the rest of /tmp", async () => {
     let hook = null;
     const h = harness({
       overrides: {
@@ -424,7 +428,7 @@ describe("/tmp watch", () => {
     expect(fs.existsSync(busy)).toBe(true);
   });
 
-  it("keeps an archive copy OpenClaw is still writing or wrote seconds ago", async () => {
+  itOnUnix(kNeedsProc)("keeps an archive copy OpenClaw is still writing or wrote seconds ago", async () => {
     const h = harness();
     const cache = path.join(h.root, "openclaw", "session-archive-read-cache");
     const old = writeFile(path.join(cache, `${"a".repeat(32)}-1-1.jsonl`), 1.5, kHourMs);
@@ -437,7 +441,7 @@ describe("/tmp watch", () => {
     expect(fs.existsSync(fresh)).toBe(true);
   });
 
-  it("leaves the archive read cache alone once it is a symlink to the data volume", async () => {
+  itOnUnix(kNeedsProc)("leaves the archive read cache alone once it is a symlink to the data volume", async () => {
     const h = harness();
     const elsewhere = path.join(h.dataTmp, "openclaw-archive-read-cache");
     writeFile(path.join(elsewhere, "copy.jsonl"), 1, kHourMs);
@@ -450,7 +454,7 @@ describe("/tmp watch", () => {
     expect(fs.existsSync(path.join(h.root, "victim.bin"))).toBe(false);
   });
 
-  it("acts on growth before the eviction line and samples a du-sized /tmp every 2 s while growth would cross the alert line", async () => {
+  itOnUnix(kNeedsProc)("acts on growth before the eviction line and samples a du-sized /tmp every 2 s while growth would cross the alert line", async () => {
     let nowMs = Date.parse("2026-11-09T08:50:00Z");
     const h = harness({
       overrides: {
@@ -508,7 +512,7 @@ describe("/tmp watch", () => {
     expect(h.watch.getSnapshot().fastSampling).toBe(false);
   });
 
-  it("keeps 2 s sampling while the projection is over the alert line but under the eviction line, and evicts once it crosses", async () => {
+  itOnUnix(kNeedsProc)("keeps 2 s sampling while the projection is over the alert line but under the eviction line, and evicts once it crosses", async () => {
     let nowMs = Date.parse("2026-11-09T08:50:00Z");
     const h = harness({
       overrides: {
@@ -576,7 +580,7 @@ describe("/tmp watch", () => {
     expect(fs.existsSync(path.join(h.root, "b.bin"))).toBe(true);
   });
 
-  it("deletes instead of moving when a cross-mount copy would not fit on the data volume", async () => {
+  itOnUnix(kNeedsProc)("deletes instead of moving when a cross-mount copy would not fit on the data volume", async () => {
     const exdev = Object.assign(new Error("cross-device"), { code: "EXDEV" });
     const h = harness({ overrides: { renameEntry: () => { throw exdev; }, readFreeBytes: () => 0 } });
     writeFile(path.join(h.root, "a.bin"), 3, 3 * kHourMs);

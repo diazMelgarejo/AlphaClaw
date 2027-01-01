@@ -11,6 +11,7 @@ const { createRelayBrainArchive } = require("../../lib/server/relay/brain-archiv
 const { renderPage } = require("../../lib/server/relay/brain-archive/render");
 const { buildEntries } = require("./helpers/relay-archive-entries");
 const { createRelayMasker, collectRelaySecrets } = require("../../lib/server/relay/mask");
+const { kIsWindows } = require("../helpers/platforms");
 
 // Render restarts a service whose /health check takes 5,000 ms. An archive
 // pass shares the thread that answers it, so the longest stretch it computes
@@ -892,6 +893,8 @@ describe("relay brain archive: a pass cut short by a restart", () => {
         },
         () => Promise.race([ctx.tick(), ended.promise]),
       );
+      // A real exit closes the abandoned pass's database; Windows cannot delete an open one.
+      if (kIsWindows) ctx.archive()._internal.state.store?.close();
       if (sent) {
         expect(endAt).toBeGreaterThan(10);
         break;

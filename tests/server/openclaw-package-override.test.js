@@ -8,6 +8,7 @@ const path = require("path");
 const tar = require("tar");
 const override = require("../../lib/server/openclaw-package-override");
 const { createWatchdog, createGatewayPrelaunchHookHandler } = require("../../lib/server/watchdog");
+const { itOnUnix, describeOnUnix } = require("../helpers/platforms");
 
 const kVersion = "2026.11.4";
 const kSchemas = { state: 22, agent: 27 };
@@ -174,7 +175,7 @@ describe("parseOpenclawPackagesSetting", () => {
 });
 
 describe("applyOpenclawPackageAtBoot", () => {
-  it("applies the package: verified, unpacked, postinstall run, nested dependencies carried over, launch check passes", () => {
+  itOnUnix("pinned packages need POSIX paths and file modes")("applies the package: verified, unpacked, postinstall run, nested dependencies carried over, launch check passes", () => {
     const install = makeInstall();
     const pkgFile = makePackage();
     const env = { ALPHACLAW_OPENCLAW_PACKAGES: settingOf(pkgFile) };
@@ -206,7 +207,7 @@ describe("applyOpenclawPackageAtBoot", () => {
     });
   });
 
-  it("a second start in the same container reuses the applied tree after re-verifying the file and the manifest", () => {
+  itOnUnix("pinned packages need POSIX paths and file modes")("a second start in the same container reuses the applied tree after re-verifying the file and the manifest", () => {
     const install = makeInstall();
     const pkgFile = makePackage();
     const env = { ALPHACLAW_OPENCLAW_PACKAGES: settingOf(pkgFile) };
@@ -216,7 +217,7 @@ describe("applyOpenclawPackageAtBoot", () => {
     expect(postinstall).not.toHaveBeenCalled();
   });
 
-  it("accepts an extra bundled dependency only when it is declared and shipped in the package", () => {
+  itOnUnix("pinned packages need POSIX paths and file modes")("accepts an extra bundled dependency only when it is declared and shipped in the package", () => {
     const install = makeInstall();
     const extra = makePackage({
       pkg: packageJson({ bundleDependencies: ["chrome-devtools-mcp", "@scope/lib"] }),
@@ -238,7 +239,7 @@ describe("applyOpenclawPackageAtBoot", () => {
     expectRefused(install3, env3, apply(install3, env3), "dependencies_differ");
   });
 
-  it("refuses with the stock tree untouched for every file, archive and package problem", () => {
+  itOnUnix("pinned packages need POSIX paths and file modes")("refuses with the stock tree untouched for every file, archive and package problem", () => {
     const cases = [
       ["missing", (install) => ({ file: path.join(install.rootDir, "openclaw-packages", "gone.tgz"), sha256: "d".repeat(64) })],
       ["sha_mismatch", () => ({ ...makePackage(), sha256: "e".repeat(64) })],
@@ -285,7 +286,7 @@ describe("applyOpenclawPackageAtBoot", () => {
     }
   });
 
-  it("refuses when the package's own postinstall fails or leaves its lifecycle marker", () => {
+  itOnUnix("pinned packages need POSIX paths and file modes")("refuses when the package's own postinstall fails or leaves its lifecycle marker", () => {
     const install = makeInstall();
     const pkgFile = makePackage();
     const env = { ALPHACLAW_OPENCLAW_PACKAGES: settingOf(pkgFile), POSTINSTALL_MODE: "fail" };
@@ -306,7 +307,7 @@ describe("applyOpenclawPackageAtBoot", () => {
     expectRefused(install2, env2, apply(install2, env2, { runPostinstall: () => ({ ok: true }) }), "lifecycle_pending");
   });
 
-  it("refuses an invalid setting, a setting with no entry for the stock version, and a running gateway (deferred)", () => {
+  itOnUnix("pinned packages need POSIX paths and file modes")("refuses an invalid setting, a setting with no entry for the stock version, and a running gateway (deferred)", () => {
     const install = makeInstall();
     const pkgFile = makePackage();
     const invalid = { ALPHACLAW_OPENCLAW_PACKAGES: "2026.11.4:relative.tgz:abc" };
@@ -321,7 +322,7 @@ describe("applyOpenclawPackageAtBoot", () => {
     expectRefused(install, env, apply(install, env, { gatewayRunning: () => true }), "deferred");
   });
 
-  it("ignores entries for other versions so the next build can be staged before the pin moves", () => {
+  itOnUnix("pinned packages need POSIX paths and file modes")("ignores entries for other versions so the next build can be staged before the pin moves", () => {
     const install = makeInstall();
     const pkgFile = makePackage();
     const env = { ALPHACLAW_OPENCLAW_PACKAGES: settingOf(pkgFile, { version: "2026.11.5", file: "/data/openclaw-packages/next.tgz", sha256: "f".repeat(64) }) };
@@ -331,7 +332,7 @@ describe("applyOpenclawPackageAtBoot", () => {
     });
   });
 
-  it("removing the setting puts the stock build back, nested dependencies included", () => {
+  itOnUnix("pinned packages need POSIX paths and file modes")("removing the setting puts the stock build back, nested dependencies included", () => {
     const install = makeInstall();
     const pkgFile = makePackage();
     apply(install, { ALPHACLAW_OPENCLAW_PACKAGES: settingOf(pkgFile) });
@@ -375,7 +376,7 @@ const overlayFs = (install) => {
 };
 
 describe("on a filesystem that cannot rename the image's directories (Docker overlayfs, EXDEV)", () => {
-  it("applies by copying the image's directories, and restores stock the same way", () => {
+  itOnUnix("pinned packages need POSIX paths and file modes")("applies by copying the image's directories, and restores stock the same way", () => {
     const install = makeInstall();
     const pkgFile = makePackage();
     const env = { ALPHACLAW_OPENCLAW_PACKAGES: settingOf(pkgFile) };
@@ -428,7 +429,7 @@ describe("a start killed in the middle of applying or restoring", () => {
   };
   const asideOf = (install) => path.join(install.installDir, "node_modules", ".openclaw-stock-" + kVersion);
 
-  it("during the postinstall, after the stock tree's nested dependencies moved to staging", () => {
+  itOnUnix("pinned packages need POSIX paths and file modes")("during the postinstall, after the stock tree's nested dependencies moved to staging", () => {
     const install = makeInstall();
     const pkgFile = makePackage();
     const env = { ALPHACLAW_OPENCLAW_PACKAGES: settingOf(pkgFile) };
@@ -460,7 +461,7 @@ describe("a start killed in the middle of applying or restoring", () => {
     expect(fs.readdirSync(path.join(install.stock, "node_modules")).filter((name) => name.endsWith(".moved") || name.endsWith(".partial"))).toEqual([]);
   });
 
-  it("while restoring, between moving the package out and moving stock back in", () => {
+  itOnUnix("pinned packages need POSIX paths and file modes")("while restoring, between moving the package out and moving stock back in", () => {
     const install = makeInstall();
     const pkgFile = makePackage();
     const env = { ALPHACLAW_OPENCLAW_PACKAGES: settingOf(pkgFile) };
@@ -475,7 +476,7 @@ describe("a start killed in the middle of applying or restoring", () => {
     expect(apply(install, env)).toMatchObject({ status: "applied" });
   });
 
-  it("while restoring on overlayfs, during the copy of stock back in and during the removal of its aside copy", () => {
+  itOnUnix("pinned packages need POSIX paths and file modes")("while restoring on overlayfs, during the copy of stock back in and during the removal of its aside copy", () => {
     for (const killAt of [
       (aside) => (key, args) => key === "cpSync" && args[0] === aside,
       (aside) => (key, args) => key === "rmSync" && args[0] === aside,
@@ -521,7 +522,7 @@ describe("an error partway through applying or restoring is undone at once", () 
     expect(fs.existsSync(journalOf(install))).toBe(false);
   });
 
-  it("a swap that fails moving the package in puts stock back", () => {
+  itOnUnix("pinned packages need POSIX paths and file modes")("a swap that fails moving the package in puts stock back", () => {
     const install = makeInstall();
     const pkgFile = makePackage();
     const fsModule = failOnce(fs, (key, args) => key === "renameSync" && path.basename(args[0]).startsWith(".openclaw-next-"));
@@ -531,7 +532,7 @@ describe("an error partway through applying or restoring is undone at once", () 
     expect(fs.existsSync(journalOf(install))).toBe(false);
   });
 
-  it("a restore that fails moving stock back in still ends on the complete stock tree", () => {
+  itOnUnix("pinned packages need POSIX paths and file modes")("a restore that fails moving stock back in still ends on the complete stock tree", () => {
     const install = makeInstall();
     const pkgFile = makePackage();
     expect(apply(install, { ALPHACLAW_OPENCLAW_PACKAGES: settingOf(pkgFile) })).toMatchObject({ status: "applied" });
@@ -542,7 +543,7 @@ describe("an error partway through applying or restoring is undone at once", () 
     expect(apply(install, {})).toMatchObject({ status: "stock" });
   });
 
-  it("a start that finds the applied files changed applies the package again", () => {
+  itOnUnix("pinned packages need POSIX paths and file modes")("a start that finds the applied files changed applies the package again", () => {
     const install = makeInstall();
     const pkgFile = makePackage();
     const env = { ALPHACLAW_OPENCLAW_PACKAGES: settingOf(pkgFile) };
@@ -557,7 +558,7 @@ describe("an error partway through applying or restoring is undone at once", () 
   });
 });
 
-describe("an OpenClaw update copied over an applied package (host installs)", () => {
+describeOnUnix("pinned packages need POSIX paths and file modes")("an OpenClaw update copied over an applied package (host installs)", () => {
   it("drops the old package's marker and keeps the new version instead of reverting to the old stock tree", () => {
     const install = makeInstall();
     const pkgFile = makePackage();
@@ -575,7 +576,7 @@ describe("an OpenClaw update copied over an applied package (host installs)", ()
   });
 });
 
-describe("a pinned @openclaw/codex next to the pinned OpenClaw", () => {
+describeOnUnix("pinned packages need POSIX paths and file modes")("a pinned @openclaw/codex next to the pinned OpenClaw", () => {
   const makeCodex = ({ name = "@openclaw/codex", version = kVersion, openclaw = { extensions: ["./dist/index.js"] }, entryFile = "dist/index.js", bundled = {} } = {}) => {
     const src = tmp("codex-src-");
     writeJson(path.join(src, "package", "package.json"), { name, version, openclaw, ...(Object.keys(bundled).length ? { bundleDependencies: Object.keys(bundled) } : {}) });
@@ -1320,7 +1321,7 @@ describe("a pinned @openclaw/codex next to the pinned OpenClaw", () => {
   });
 });
 
-describe("a second start, a failed restore and an unreadable package.json", () => {
+describeOnUnix("pinned packages need POSIX paths and file modes")("a second start, a failed restore and an unreadable package.json", () => {
   it("a start without the setting leaves the tree alone while a gateway runs from it, and that gateway's launch check still passes", () => {
     const install = makeInstall();
     const pkgFile = makePackage();
@@ -1377,7 +1378,7 @@ describe("owner notices and a gateway OpenClaw renamed with process.title", () =
     expect(override.describeOpenclawPackageNotices(null)).toEqual([]);
   });
 
-  it("counts a gateway whose argv OpenClaw replaced with its title, and ignores one running from another install", async () => {
+  itOnUnix("needs /proc")("counts a gateway whose argv OpenClaw replaced with its title, and ignores one running from another install", async () => {
     const { spawn } = require("child_process");
     const install = makeInstall();
     const start = (args) =>
@@ -1446,7 +1447,7 @@ describe("owner notices and a gateway OpenClaw renamed with process.title", () =
     expect(override.isGatewayRunningFrom({ packageDir: dir, platform: "darwin", runner: () => { throw new Error("ps"); } })).toBe(true);
   });
 
-  it("a refusal whose stock restore fails still records the refusal", () => {
+  itOnUnix("pinned packages need POSIX paths and file modes")("a refusal whose stock restore fails still records the refusal", () => {
     const install = makeInstall();
     const dir = tmp("pkg-file-");
     const pkgFile = makePackage({ dir });
@@ -1460,7 +1461,7 @@ describe("owner notices and a gateway OpenClaw renamed with process.title", () =
 });
 
 describe("checkOpenclawPackageBeforeLaunch", () => {
-  it("refuses a modified or missing shipped file but not files OpenClaw adds at runtime", () => {
+  itOnUnix("pinned packages need POSIX paths and file modes")("refuses a modified or missing shipped file but not files OpenClaw adds at runtime", () => {
     const install = makeInstall();
     const pkgFile = makePackage();
     const env = { ALPHACLAW_OPENCLAW_PACKAGES: settingOf(pkgFile) };
@@ -1547,7 +1548,7 @@ describe("a launch after something edited the applied files (GST-3061)", () => {
       child.stdout.once("data", () => resolve(child));
     });
 
-  it("applies the package again from the verified file and the launch proceeds, naming the edited file", () => {
+  itOnUnix("pinned packages need POSIX paths and file modes")("applies the package again from the verified file and the launch proceeds, naming the edited file", () => {
     const { install, pkg, env } = appliedInstall();
     editShipped(install);
     expect(() => launchCheck(install, env)).toThrow(expect.objectContaining({ reason: "tree_changed" }));
@@ -1571,7 +1572,7 @@ describe("a launch after something edited the applied files (GST-3061)", () => {
     expect(fs.readdirSync(path.join(install.installDir, "node_modules")).filter((name) => name.startsWith(".openclaw-next-"))).toEqual([]);
   });
 
-  it("installs a pinned @openclaw/codex that waited for Doctor at the launch, with no edited-files notice", () => {
+  itOnUnix("pinned packages need POSIX paths and file modes")("installs a pinned @openclaw/codex that waited for Doctor at the launch, with no edited-files notice", () => {
     const install = makeInstall();
     const cli = [
       'import fs from "node:fs";',
@@ -1606,7 +1607,7 @@ describe("a launch after something edited the applied files (GST-3061)", () => {
     expect(fs.readFileSync(path.join(install.openclawDir, "extensions", "codex", "dist", "index.js"), "utf8")).toBe("export {};\n");
   });
 
-  it("refuses the launch when applying again fails, and leaves the stock build in place", () => {
+  itOnUnix("pinned packages need POSIX paths and file modes")("refuses the launch when applying again fails, and leaves the stock build in place", () => {
     for (const breakFile of [(pkg) => fs.rmSync(pkg.file), (pkg) => fs.writeFileSync(pkg.file, "not the package")]) {
       const { install, pkg, env } = appliedInstall();
       editShipped(install);
@@ -1621,7 +1622,7 @@ describe("a launch after something edited the applied files (GST-3061)", () => {
     }
   });
 
-  it("a restart verifies the file before its stop and applies again after it; a gateway that keeps running from the tree still refuses", async () => {
+  itOnUnix("pinned packages need POSIX paths and file modes")("a restart verifies the file before its stop and applies again after it; a gateway that keeps running from the tree still refuses", async () => {
     const { install, pkg, env } = appliedInstall();
     editShipped(install);
     let serving = await startGatewayFrom(install.stock);
@@ -1885,7 +1886,7 @@ describe("a launch after something edited the applied files (GST-3061)", () => {
 });
 
 describe("watchForPackageRestore", () => {
-  it("after a file refusal, runs onRestorable once when the file at the path verifies again", () => {
+  itOnUnix("pinned packages need POSIX paths and file modes")("after a file refusal, runs onRestorable once when the file at the path verifies again", () => {
     const install = makeInstall();
     const pkgFile = makePackage();
     const target = path.join(install.rootDir, "openclaw-packages", "patched.tgz");
@@ -1930,7 +1931,7 @@ describe("watchForPackageRestore", () => {
   });
 });
 
-describe("checkOpenclawPackageSetting (alphaclaw openclaw-package check)", () => {
+describeOnUnix("pinned packages need POSIX paths and file modes")("checkOpenclawPackageSetting (alphaclaw openclaw-package check)", () => {
   it("verifies without touching the tree, and names the checks a not-yet-installed version cannot run", () => {
     const install = makeInstall();
     const pkgFile = makePackage();
@@ -2075,7 +2076,7 @@ describe("the launch, watchdog and notification paths", () => {
     expect(classifyRestartFailure({ code: "stop_refused" }).code).toBe("stop_refused");
   });
 
-  it("with the setting unset, requestGatewayLaunch aborts while a pinned package is still in place", async () => {
+  itOnUnix("pinned packages need POSIX paths and file modes")("with the setting unset, requestGatewayLaunch aborts while a pinned package is still in place", async () => {
     const gateway = require("../../lib/server/gateway");
     const selfDependency = require("../../lib/server/self-dependency");
     const original = process.env.ALPHACLAW_OPENCLAW_PACKAGES;
@@ -2179,7 +2180,7 @@ describe("streaming tar worker (openclaw-package-tar-worker.js)", () => {
     return JSON.parse(res.stdout);
   };
 
-  it("streams multi-chunk incompressible archives (>128 KiB) without corrupting bytes", () => {
+  itOnUnix("pinned packages need POSIX paths and file modes")("streams multi-chunk incompressible archives (>128 KiB) without corrupting bytes", () => {
     const install = makeInstall();
     const payload = crypto.randomBytes(192 * 1024);
     const pkgFile = makePackage({ files: { "dist/incompressible.bin": payload } });

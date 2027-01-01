@@ -10,6 +10,8 @@ const path = require("path");
 const { spawnSync } = require("child_process");
 const { kShimDir, kShimPath, resolveAskLsofPath, withAskLsofPath } = require("../../lib/server/lsof-shim");
 const { findPortListeners, findPortListenerPids, kMaxProcScan } = require("../../lib/server/gateway-identity");
+const { kIsWindows } = require("../helpers/platforms");
+const { toPosixPath } = require("../helpers/posix-paths");
 
 const kRepoRoot = path.resolve(__dirname, "../..");
 const kInstallHint = "install lsof (apt-get install -y lsof)";
@@ -78,7 +80,8 @@ describe("lsof shim: file", () => {
     expect(path.basename(kShimPath)).toBe("lsof");
     expect(kShimDir).toBe(path.join(kRepoRoot, "lib", "server", "lsof-shim"));
     expect(fs.readFileSync(kShimPath, "utf8").startsWith("#!/usr/bin/env node\n")).toBe(true);
-    expect(fs.statSync(kShimPath).mode & 0o111).not.toBe(0);
+    // Windows has no execute bit.
+    if (!kIsWindows) expect(fs.statSync(kShimPath).mode & 0o111).not.toBe(0);
   });
 });
 
@@ -316,7 +319,8 @@ describe("resolveAskLsofPath / withAskLsofPath", () => {
   const executable = (...files) => ({
     constants: fs.constants,
     accessSync: (file) => {
-      if (!files.includes(file)) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+      // The product joins PATH entries with the platform's separator.
+      if (!files.map(toPosixPath).includes(toPosixPath(file))) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
     },
   });
   const linux = { platform: "linux" };
@@ -329,7 +333,7 @@ describe("resolveAskLsofPath / withAskLsofPath", () => {
       kind: "real",
     });
     expect(resolveAskLsofPath({ env: { PATH: "/opt/bin" }, fsModule: executable("/opt/bin/lsof", kShimPath), ...linux })).toEqual({
-      path: "/opt/bin/lsof",
+      path: path.join("/opt/bin", "lsof"),
       kind: "real",
     });
     expect(resolveAskLsofPath({ env: {}, fsModule: executable("/usr/bin/lsof"), platform: "darwin" })).toEqual({ path: "/usr/bin/lsof", kind: "real" });
@@ -393,10 +397,13 @@ describe("resolveAskLsofPath / withAskLsofPath", () => {
       const env = { PATH: dir };
       expect(resolveAskLsofPath({ env, fsModule: realFs, ...linux })).toEqual({ path: fake, kind: "real" });
       expect(withAskLsofPath(env, { fsModule: realFs, ...linux })).toEqual(env);
-      fs.chmodSync(fake, 0o644);
-      const resolved = resolveAskLsofPath({ env, fsModule: realFs, ...linux });
-      // platform is injected as linux, so the host does not change the answer.
-      expect(resolved.kind).toBe("shim");
+      // Windows cannot take the execute bit away.
+      if (!kIsWindows) {
+        fs.chmodSync(fake, 0o644);
+        const resolved = resolveAskLsofPath({ env, fsModule: realFs, ...linux });
+        // platform is injected as linux, so the host does not change the answer.
+        expect(resolved.kind).toBe("shim");
+      }
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

@@ -10,6 +10,7 @@ const {
   kBackupBasename,
   grantsEqual,
 } = require("../../../lib/server/deploy/scheduled-readonly-grants");
+const { expectMode } = require("../../helpers/platforms");
 
 // Synthetic, value-agnostic grants. The real jobIds and Garry's private
 // Telegram topic live only in the operator-dropped spec at deploy time and are
@@ -212,9 +213,9 @@ describe("deploy/scheduled-readonly-grants", () => {
     // backup exists and is 0600
     const backup = path.join(openclawDir, kBackupBasename);
     expect(fs.existsSync(backup)).toBe(true);
-    expect(fs.statSync(backup).mode & 0o777).toBe(0o600);
+    expectMode(backup, 0o600);
     // live config stays 0600
-    expect(fs.statSync(configPath).mode & 0o777).toBe(0o600);
+    expectMode(configPath, 0o600);
   });
 
   it("is a no-op on a second run (consumed marker) so watchdog relaunches do nothing", () => {
@@ -412,8 +413,11 @@ describe("deploy/scheduled-readonly-grants", () => {
       // The ghome plugin is really loaded (plugins.load.paths), so the real
       // `config validate` inspects the grants against its schema and passes.
       const { openclawDir, configPath, specPath } = makeFixtureScaffold();
-      const result = applyReal({ openclawDir, specPath, logger: silentLogger });
-      expect(result.outcome).toBe("applied");
+      // Keep the warnings: they say why the real CLI refused, if it does.
+      const warnings = [];
+      const logger = { log: () => {}, warn: (message) => warnings.push(message) };
+      const result = applyReal({ openclawDir, specPath, logger });
+      expect(result.outcome, warnings.join("\n")).toBe("applied");
       expect(grantsAt(readConfig(configPath))).toEqual(kEntries);
       expect(markerExists(openclawDir)).toBe(true);
     });

@@ -13,6 +13,7 @@ const {
   isContentFile,
   walkFiles,
 } = require("../../lib/server/doctor/workspace-fingerprint");
+const { posixFs } = require("../helpers/posix-paths");
 
 const makeDirent = (name, isDir) => ({
   name,
@@ -341,7 +342,7 @@ describe("server/doctor/workspace-fingerprint", () => {
         { failDirs: new Set([locked]) },
       );
       const snapshot = await computeWorkspaceSnapshotBounded(root, {
-        fsModule: fakeFs,
+        fsModule: posixFs(fakeFs, { stripDrive: true }),
         batchPauseMs: 0,
       });
       expect(Object.keys(snapshot.manifest).sort()).toEqual(["a.md", "z.md"]);
@@ -354,10 +355,10 @@ describe("server/doctor/workspace-fingerprint", () => {
       const root = "/race";
       const fakeFs = makeFakeFs(
         { [root]: [makeDirent("gone.md", false), makeDirent("kept.md", false)] },
-        { failStatFor: new Set([path.join(root, "gone.md")]) },
+        { failStatFor: new Set([`${root}/gone.md`]) },
       );
       const snapshot = await computeWorkspaceSnapshotBounded(root, {
-        fsModule: fakeFs,
+        fsModule: posixFs(fakeFs, { stripDrive: true }),
         batchPauseMs: 0,
       });
       expect(Object.keys(snapshot.manifest)).toEqual(["kept.md"]);

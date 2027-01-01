@@ -1,3 +1,4 @@
+const { itOnUnix } = require("../helpers/platforms");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -95,7 +96,7 @@ describe("gateway memory preload boundary", () => {
     expect(fs.existsSync(telemetryDirectory(temporary))).toBe(false);
   });
 
-  it.each(["run", "--force"])("survives launcher respawn for %s, selects worker heap and isolates descendants", async (verb) => {
+  itOnUnix("needs /proc").each(["run", "--force"])("survives launcher respawn for %s, selects worker heap and isolates descendants", async (verb) => {
     const main = path.join(temporary, "openclaw.mjs");
     const identityModule = require.resolve("../../lib/server/gateway-memory/process-identity");
     const readerModule = require.resolve("../../lib/server/gateway-memory/telemetry");
@@ -159,7 +160,7 @@ if(!process.env.FIXTURE_WORKER){
     controller.stop();
   });
 
-  it("survives launcher respawn when Linux preserves argv and publishes the resource profile", async () => {
+  itOnUnix("needs /proc")("survives launcher respawn when Linux preserves argv and publishes the resource profile", async () => {
     const main = path.join(temporary, "openclaw.mjs");
     const identityModule = require.resolve("../../lib/server/gateway-memory/process-identity");
     const readerModule = require.resolve("../../lib/server/gateway-memory/telemetry");

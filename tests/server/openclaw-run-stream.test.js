@@ -3,6 +3,7 @@ const os = require("os");
 const path = require("path");
 
 const { createRunStream } = require("../../lib/server/openclaw-run-stream");
+const { kIsWindows } = require("../helpers/platforms");
 
 const kNodeBin = "node";
 const kTwoMegabytes = 2 * 1024 * 1024;
@@ -91,7 +92,8 @@ describe("server/openclaw-run-stream", () => {
     expect(result.timedOut).toBe(true);
     expect(result.ok).toBe(false);
     expect(result.killed).toBe(true);
-    expect(result.signal).toBe("SIGKILL");
+    // Windows ends the child at the first signal, so there is no escalation to see.
+    if (!kIsWindows) expect(result.signal).toBe("SIGKILL");
     expect(Date.now() - startedAt).toBeLessThan(5000);
     expect(result.durationMs).toBeLessThan(5000);
   });
@@ -277,7 +279,7 @@ describe("server/openclaw-run-stream inactivity policy", () => {
       options: { inactivityTimeoutMs: 150, killGraceMs: 200 },
     });
     expect(result.stalled).toBe(true);
-    expect(result.signal).toBe("SIGKILL");
+    if (!kIsWindows) expect(result.signal).toBe("SIGKILL");
     expect(Date.now() - started).toBeLessThan(5_000);
   });
 

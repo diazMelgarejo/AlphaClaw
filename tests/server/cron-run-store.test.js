@@ -6,6 +6,7 @@ const { createCronService } = require("../../lib/server/cron-service");
 const express = require("express");
 const request = require("supertest");
 const { registerCronRoutes } = require("../../lib/server/routes/cron");
+const { itOnUnix } = require("../helpers/platforms");
 
 const roots = [];
 const makeFixture = () => {
@@ -193,7 +194,7 @@ describe("authoritative cron outcomes", () => {
     require("../../lib/server/cron-store").closeCronStoreDb();
   });
 
-  it("refreshes the cached job list as well as outcomes immediately after a database swap without quiet", () => {
+  itOnUnix("Windows cannot replace an open database")("refreshes the cached job list as well as outcomes immediately after a database swap without quiet", () => {
     const first = makeFixture();
     const second = makeFixture();
     const storeKey = path.join(first.root, "cron", "jobs.json");

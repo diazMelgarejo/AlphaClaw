@@ -5,6 +5,7 @@ const {
   spawnInPty,
   hasScriptCommand,
 } = require("../../lib/server/pty-process");
+const { itOnUnix } = require("../helpers/platforms");
 
 const kFakeChild = { pid: 5150 };
 const kLiteralArgv = ["claude", "auth", "login"];
@@ -112,7 +113,7 @@ describe("pty-process spawnInPty", () => {
 
   // A real process: BSD script exits when its stdin is the socket Node gives a
   // piped child, so the stand-in on PATH refuses anything but a real pipe.
-  it("hands BSD script a real pipe, its argv and the typed input", async () => {
+  itOnUnix("the stand-in is a shell script")("hands BSD script a real pipe, its argv and the typed input", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "alphaclaw-pty-"));
     fs.writeFileSync(path.join(dir, "script"), '#!/bin/sh\n[ -p /dev/stdin ] || exit 9\nshift 2\nexec "$@"\n', { mode: 0o755 });
     try {

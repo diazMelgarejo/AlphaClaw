@@ -1,3 +1,4 @@
+const { describeOnUnix } = require("../helpers/platforms");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -12,7 +13,7 @@ const makeRecord = (atMs = Date.now(), seq = 1) => ({
   heapLimitBytes: 10000, externalBytes: 300, arrayBuffersBytes: 100, gc: null,
 });
 
-describe("gateway memory telemetry transport", () => {
+describeOnUnix("needs /proc")("gateway memory telemetry transport", () => {
   let stateDir, identity, bootId, directory, file, envelope, nowMs;
   beforeEach(() => {
     stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "gateway-telemetry-"));

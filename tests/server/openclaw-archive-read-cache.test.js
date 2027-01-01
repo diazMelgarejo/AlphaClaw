@@ -8,6 +8,7 @@ const {
   isStreamingArchivePin,
   kOpenclawStreamedArchivesFrom,
 } = require("../../lib/server/openclaw-archive-read-cache");
+const { itOnUnix } = require("../helpers/platforms");
 
 const kNowMs = Date.parse("2026-11-09T09:00:00Z");
 
@@ -32,7 +33,7 @@ const run = (roots, extra = {}) =>
   });
 
 describe("relocateOpenclawArchiveReadCache", () => {
-  it("creates a private OpenClaw temp root and links the read cache to the data volume", () => {
+  itOnUnix("the product skips this on Windows")("creates a private OpenClaw temp root and links the read cache to the data volume", () => {
     const roots = makeRoots();
     fs.mkdirSync(path.dirname(roots.tmpRoot), { recursive: true });
     const log = logger();
@@ -48,7 +49,7 @@ describe("relocateOpenclawArchiveReadCache", () => {
     expect(fs.existsSync(path.join(roots.targetDir, "copy.jsonl"))).toBe(true);
   });
 
-  it("does nothing and logs nothing when the link is already in place", () => {
+  itOnUnix("the product skips this on Windows")("does nothing and logs nothing when the link is already in place", () => {
     const roots = makeRoots();
     fs.mkdirSync(path.dirname(roots.tmpRoot), { recursive: true });
     run(roots, { logger: logger() });
@@ -57,7 +58,7 @@ describe("relocateOpenclawArchiveReadCache", () => {
     expect(lines(log)).toEqual([]);
   });
 
-  it("removes a real cache directory left in /tmp and says how much it freed", () => {
+  itOnUnix("the product skips this on Windows")("removes a real cache directory left in /tmp and says how much it freed", () => {
     const roots = makeRoots();
     const cache = path.join(roots.tmpRoot, "session-archive-read-cache");
     fs.mkdirSync(cache, { recursive: true, mode: 0o700 });
@@ -72,7 +73,7 @@ describe("relocateOpenclawArchiveReadCache", () => {
     expect(lines(log)[0]).toMatch(/removed 3 MB of copies from/);
   });
 
-  it("removes an old cache directory a failed removal left behind on an earlier launch", () => {
+  itOnUnix("the product skips this on Windows")("removes an old cache directory a failed removal left behind on an earlier launch", () => {
     const roots = makeRoots();
     const leftover = path.join(roots.tmpRoot, ".session-archive-read-cache-removing-1731142200000");
     fs.mkdirSync(leftover, { recursive: true });
@@ -83,7 +84,7 @@ describe("relocateOpenclawArchiveReadCache", () => {
     expect(fs.readdirSync(roots.tmpRoot).sort()).toEqual(["keep-me", "session-archive-read-cache"]);
   });
 
-  it("still links the cache when an old copy directory cannot be removed, with one warning", () => {
+  itOnUnix("the product skips this on Windows")("still links the cache when an old copy directory cannot be removed, with one warning", () => {
     const roots = makeRoots();
     const leftover = path.join(roots.tmpRoot, ".session-archive-read-cache-removing-1731142200000");
     fs.mkdirSync(leftover, { recursive: true });
@@ -103,7 +104,7 @@ describe("relocateOpenclawArchiveReadCache", () => {
     ]);
   });
 
-  it("still links the cache when the old cache directory it set aside cannot be removed, and claims nothing freed", () => {
+  itOnUnix("the product skips this on Windows")("still links the cache when the old cache directory it set aside cannot be removed, and claims nothing freed", () => {
     const roots = makeRoots();
     const cache = path.join(roots.tmpRoot, "session-archive-read-cache");
     fs.mkdirSync(cache, { recursive: true, mode: 0o700 });
@@ -116,7 +117,7 @@ describe("relocateOpenclawArchiveReadCache", () => {
     expect(lines(log)).toEqual([`[alphaclaw] OpenClaw archive read cache now on the data volume: ${cache} -> ${roots.targetDir}`]);
   });
 
-  it("never deletes anything outside its own cache directories, through symlinks or a link to the data volume itself", () => {
+  itOnUnix("the product skips this on Windows")("never deletes anything outside its own cache directories, through symlinks or a link to the data volume itself", () => {
     const roots = makeRoots();
     fs.mkdirSync(roots.tmpRoot, { recursive: true, mode: 0o700 });
     const outside = path.join(roots.base, "data", "keep");
@@ -138,7 +139,7 @@ describe("relocateOpenclawArchiveReadCache", () => {
     expect(fs.readdirSync(outside).sort()).toEqual(["a.txt", "b.jsonl", tmpName].sort());
   });
 
-  it("re-points a hand-made link to another directory and names the old target", () => {
+  itOnUnix("the product skips this on Windows")("re-points a hand-made link to another directory and names the old target", () => {
     const roots = makeRoots();
     fs.mkdirSync(roots.tmpRoot, { recursive: true, mode: 0o700 });
     const manual = path.join(roots.base, "data", "tmp", "manual-cache");
@@ -151,7 +152,7 @@ describe("relocateOpenclawArchiveReadCache", () => {
     expect(lines(log)[0]).toContain(`(it pointed at ${manual})`);
   });
 
-  it("removes only unfinished copies older than ten minutes from the data-volume cache", () => {
+  itOnUnix("the product skips this on Windows")("removes only unfinished copies older than ten minutes from the data-volume cache", () => {
     const roots = makeRoots();
     fs.mkdirSync(path.dirname(roots.tmpRoot), { recursive: true });
     fs.mkdirSync(roots.targetDir, { recursive: true, mode: 0o700 });
@@ -173,7 +174,7 @@ describe("relocateOpenclawArchiveReadCache", () => {
     expect(lines(log)[0]).toMatch(/removed 1 unfinished copy file/);
   });
 
-  it("leaves a temp root it does not own privately alone, so OpenClaw's own fallback applies", () => {
+  itOnUnix("the product skips this on Windows")("leaves a temp root it does not own privately alone, so OpenClaw's own fallback applies", () => {
     const roots = makeRoots();
     fs.mkdirSync(roots.tmpRoot, { recursive: true });
     fs.chmodSync(roots.tmpRoot, 0o777);
@@ -184,7 +185,7 @@ describe("relocateOpenclawArchiveReadCache", () => {
     expect(run(other, { logger: logger(), uid: process.getuid() + 1 })).toEqual({ status: "skipped", reason: "tmp_root_not_private" });
   });
 
-  it("never throws: a failure is one warning and the launch goes on", () => {
+  itOnUnix("the product skips this on Windows")("never throws: a failure is one warning and the launch goes on", () => {
     const roots = makeRoots();
     fs.mkdirSync(path.dirname(roots.tmpRoot), { recursive: true });
     const log = logger();
@@ -226,7 +227,7 @@ describe("relocateOpenclawArchiveReadCache on streaming OpenClaw pins (>= 2026.1
     expect(isStreamingArchivePin("2026.12.4")).toBe(true);
   });
 
-  it("is a silent no-op on steady state and never creates tmpRoot, targetDir, or the symlink", () => {
+  itOnUnix("the product skips this on Windows")("is a silent no-op on steady state and never creates tmpRoot, targetDir, or the symlink", () => {
     const roots = makeRoots();
     const log = logger();
     const result = runStreaming(roots, { openclawVersion: "2026.11.10", logger: log });
@@ -244,7 +245,7 @@ describe("relocateOpenclawArchiveReadCache on streaming OpenClaw pins (>= 2026.1
     expect(lines(log)).toEqual([]);
   });
 
-  it("unlinks only the expected symlink and cleans leftover removing dirs in tmpRoot", () => {
+  itOnUnix("the product skips this on Windows")("unlinks only the expected symlink and cleans leftover removing dirs in tmpRoot", () => {
     const roots = makeRoots();
     fs.mkdirSync(roots.tmpRoot, { recursive: true, mode: 0o700 });
     fs.chmodSync(roots.tmpRoot, 0o700);
@@ -284,7 +285,7 @@ describe("relocateOpenclawArchiveReadCache on streaming OpenClaw pins (>= 2026.1
     expect(lines(log2)).toEqual([]);
   });
 
-  it("never touches a real directory or a foreign symlink at session-archive-read-cache", () => {
+  itOnUnix("the product skips this on Windows")("never touches a real directory or a foreign symlink at session-archive-read-cache", () => {
     const rootsReal = makeRoots();
     const realDir = path.join(rootsReal.tmpRoot, "session-archive-read-cache");
     fs.mkdirSync(realDir, { recursive: true, mode: 0o700 });
@@ -319,7 +320,7 @@ describe("relocateOpenclawArchiveReadCache on streaming OpenClaw pins (>= 2026.1
     expect(lines(logForeign)).toEqual([]);
   });
 
-  it("ignores an unsafe tmpRoot while still cleaning recognized legacy copies in an owned targetDir", () => {
+  itOnUnix("the product skips this on Windows")("ignores an unsafe tmpRoot while still cleaning recognized legacy copies in an owned targetDir", () => {
     const roots = makeRoots();
     fs.mkdirSync(roots.tmpRoot, { recursive: true });
     fs.chmodSync(roots.tmpRoot, 0o777);
@@ -342,7 +343,7 @@ describe("relocateOpenclawArchiveReadCache on streaming OpenClaw pins (>= 2026.1
     expect(fs.existsSync(roots.targetDir)).toBe(false);
   });
 
-  it("removes owned CACHE_FILE .jsonl and .tmp entries, preserves unrelated files/dirs/symlinks, and logs freed MB", () => {
+  itOnUnix("the product skips this on Windows")("removes owned CACHE_FILE .jsonl and .tmp entries, preserves unrelated files/dirs/symlinks, and logs freed MB", () => {
     const roots = makeRoots();
     fs.mkdirSync(roots.tmpRoot, { recursive: true, mode: 0o700 });
     fs.chmodSync(roots.tmpRoot, 0o700);
@@ -408,7 +409,7 @@ describe("relocateOpenclawArchiveReadCache on streaming OpenClaw pins (>= 2026.1
     expect(lines(log2)).toEqual([]);
   });
 
-  it("preserves legacy cache files owned by another user and refuses a symlinked or unowned targetDir", () => {
+  itOnUnix("needs process.getuid")("preserves legacy cache files owned by another user and refuses a symlinked or unowned targetDir", () => {
     const roots = makeRoots();
     fs.mkdirSync(roots.targetDir, { recursive: true, mode: 0o700 });
     const cacheName = `${"f".repeat(32)}-1-1.jsonl`;
@@ -452,7 +453,7 @@ describe("relocateOpenclawArchiveReadCache on streaming OpenClaw pins (>= 2026.1
     expect(fs.existsSync(outsideCache)).toBe(true);
   });
 
-  it("removes targetDir with rmdirSync once all legacy files are cleaned or when already empty", () => {
+  itOnUnix("the product skips this on Windows")("removes targetDir with rmdirSync once all legacy files are cleaned or when already empty", () => {
     const roots = makeRoots();
     fs.mkdirSync(roots.targetDir, { recursive: true, mode: 0o700 });
     const file = path.join(roots.targetDir, `${"1".repeat(32)}-50-100.jsonl`);
@@ -481,7 +482,7 @@ describe("relocateOpenclawArchiveReadCache on streaming OpenClaw pins (>= 2026.1
     expect(fs.existsSync(emptyRoots.targetDir)).toBe(false);
   });
 
-  it("aborts cleanup without unlinking or rmdir when targetDir is swapped mid-sweep (TOCTOU guard)", () => {
+  itOnUnix("the product skips this on Windows")("aborts cleanup without unlinking or rmdir when targetDir is swapped mid-sweep (TOCTOU guard)", () => {
     const roots = makeRoots();
     fs.mkdirSync(roots.targetDir, { recursive: true, mode: 0o700 });
     const cacheName = `${"2".repeat(32)}-10-20.jsonl`;
@@ -519,7 +520,7 @@ describe("relocateOpenclawArchiveReadCache on streaming OpenClaw pins (>= 2026.1
     expect(log.warn.mock.calls[0][0]).toContain("cleanup aborted");
   });
 
-  it("aborts rmdirSync if targetDir inode changes after files are swept", () => {
+  itOnUnix("the product skips this on Windows")("aborts rmdirSync if targetDir inode changes after files are swept", () => {
     const roots = makeRoots();
     fs.mkdirSync(roots.targetDir, { recursive: true, mode: 0o700 });
     const cacheName = `${"3".repeat(32)}-10-20.jsonl`;
@@ -552,7 +553,7 @@ describe("relocateOpenclawArchiveReadCache on streaming OpenClaw pins (>= 2026.1
     expect(log.warn.mock.calls[0][0]).toContain("cleanup aborted");
   });
 
-  it("falls back to legacy symlink mode when openclawVersion is empty, null, or unreadable", () => {
+  itOnUnix("the product skips this on Windows")("falls back to legacy symlink mode when openclawVersion is empty, null, or unreadable", () => {
     for (const versionOpts of [
       { openclawVersion: "" },
       { openclawVersion: null },
@@ -575,7 +576,7 @@ describe("relocateOpenclawArchiveReadCache on streaming OpenClaw pins (>= 2026.1
     }
   });
 
-  it("uses the installed OpenClaw version by default and retires on pinned 2026.12.4", () => {
+  itOnUnix("the product skips this on Windows")("uses the installed OpenClaw version by default and retires on pinned 2026.12.4", () => {
     const roots = makeRoots();
     fs.mkdirSync(roots.tmpRoot, { recursive: true, mode: 0o700 });
     fs.chmodSync(roots.tmpRoot, 0o700);
@@ -602,7 +603,7 @@ describe("relocateOpenclawArchiveReadCache on streaming OpenClaw pins (>= 2026.1
     expect(fs.existsSync(roots.targetDir)).toBe(false);
   });
 
-  it("stays fail-soft on permission errors and continues remaining retirement cleanup", () => {
+  itOnUnix("the product skips this on Windows")("stays fail-soft on permission errors and continues remaining retirement cleanup", () => {
     const roots = makeRoots();
     fs.mkdirSync(roots.tmpRoot, { recursive: true, mode: 0o700 });
     fs.chmodSync(roots.tmpRoot, 0o700);
@@ -633,7 +634,7 @@ describe("relocateOpenclawArchiveReadCache on streaming OpenClaw pins (>= 2026.1
     expect(log.warn.mock.calls[0][0]).toContain("EPERM");
   });
 
-  it("strips trailing slashes so POSIX lstatSync never dereferences symlinked tmpRoot or targetDir and matches canonical symlinks", () => {
+  itOnUnix("the product skips this on Windows")("strips trailing slashes so POSIX lstatSync never dereferences symlinked tmpRoot or targetDir and matches canonical symlinks", () => {
     expect(resolveOpenclawTmpRoot({ ALPHACLAW_OPENCLAW_TMP_ROOT: "/x/openclaw///" })).toBe("/x/openclaw");
 
     // Trailing slash on a symlinked targetDir must NOT follow the symlink.
@@ -679,7 +680,7 @@ describe("relocateOpenclawArchiveReadCache on streaming OpenClaw pins (>= 2026.1
     expect(fs.existsSync(path.join(rootsNorm.tmpRoot, "session-archive-read-cache"))).toBe(false);
   });
 
-  it("aborts tmpRoot cleanup with status aborted when tmpRoot changes mid-retirement and handles per-entry leftover rm errors", () => {
+  itOnUnix("the product skips this on Windows")("aborts tmpRoot cleanup with status aborted when tmpRoot changes mid-retirement and handles per-entry leftover rm errors", () => {
     // 1. Mid-retirement tmpRoot identity swap aborts before unlinking link.
     const rootsSwap = makeRoots();
     fs.mkdirSync(rootsSwap.tmpRoot, { recursive: true, mode: 0o700 });

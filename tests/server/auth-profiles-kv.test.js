@@ -5,6 +5,7 @@ const { Worker } = require("node:worker_threads");
 const { DatabaseSync } = require("node:sqlite");
 const express = require("express");
 const request = require("supertest");
+const { kIsWindows } = require("../helpers/platforms");
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "alphaclaw-auth-kv-"));
 process.env.ALPHACLAW_ROOT_DIR = root;
@@ -167,11 +168,14 @@ it("rolls back both documents when the second write fails", () => {
 
 it("does not report malformed ownership or denied reads as disconnected", () => {
   seed();
-  fs.chmodSync(databasePath, 0);
-  try {
-    expect(ap.getAuthStoreAvailability().unavailable).toBe(true);
-    expect(() => ap.removeCodexProfiles()).toThrow(expect.objectContaining({ code: "AUTH_STORE_UNREADABLE" }));
-  } finally { fs.chmodSync(databasePath, 0o600); }
+  // Not on Windows: chmod cannot make a file unreadable there.
+  if (!kIsWindows) {
+    fs.chmodSync(databasePath, 0);
+    try {
+      expect(ap.getAuthStoreAvailability().unavailable).toBe(true);
+      expect(() => ap.removeCodexProfiles()).toThrow(expect.objectContaining({ code: "AUTH_STORE_UNREADABLE" }));
+    } finally { fs.chmodSync(databasePath, 0o600); }
+  }
   expect(read()).toEqual({ store: secrets(), runtime: state() });
   const db = new DatabaseSync(databasePath);
   for (const raw of ["null", "[]", "false", "{}", "", '{"location":"future"}']) {

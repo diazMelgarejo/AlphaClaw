@@ -104,17 +104,19 @@ const createBaseDeps = ({ onboarded = false, hasCodexOauth = false } = {}) => {
 };
 
 // Import temp dirs are real host paths, compared as written; only the fake
-// "/tmp/openclaw" tree needs its separators converted.
+// "/tmp/openclaw" tree needs its separators converted, and on Windows the
+// drive letter that path.resolve adds dropped.
 const appFs = (fsMock) => {
   const posix = posixFs(fsMock);
   if (posix === fsMock) return fsMock;
+  const madeUp = posixFs(fsMock, { stripDrive: true });
   return new Proxy(fsMock, {
     get: (target, name) => {
       if (typeof Reflect.get(target, name) !== "function") return target[name];
       return (first, ...rest) =>
         String(first).startsWith(os.tmpdir())
           ? target[name](first, ...rest)
-          : posix[name](first, ...rest);
+          : (/^[A-Za-z]:[\\/]tmp[\\/]/.test(String(first)) ? madeUp : posix)[name](first, ...rest);
     },
   });
 };
@@ -2327,7 +2329,8 @@ describe("server/routes/onboarding additional coverage", () => {
 
   it("rejects nested .openclaw sources during import apply", async () => {
     const deps = createBaseDeps();
-    const tempDir = path.join(os.tmpdir(), "alphaclaw-import-nested-apply");
+    deps.usesPosixTempDir = true;
+    const tempDir = toPosixPath(path.join(os.tmpdir(), "alphaclaw-import-nested-apply"));
     const nestedConfig = `${tempDir}/.openclaw/openclaw.json`;
     deps.fs.existsSync.mockImplementation((targetPath) => targetPath === tempDir);
     deps.fs.statSync.mockImplementation((targetPath) => {

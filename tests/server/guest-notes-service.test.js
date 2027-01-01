@@ -5,6 +5,7 @@ const { createGuestWritesService, receiptState } = require("../../lib/server/gue
 const { normalizeGuestNotesConfig } = require("../../lib/server/guest-writes/config");
 const { guestWritesPaths } = require("../../lib/server/guest-writes/constants");
 const { startFakeGbrain } = require("./helpers/fake-gbrain-mcp");
+const { itOnUnix, expectMode } = require("../helpers/platforms");
 
 const kGroupKey = "telegram:-1001234567890";
 const kClaim = {
@@ -80,7 +81,7 @@ describe("guest notes broker", () => {
   it("makes the internal secret 0600 and checks the bearer against it", async () => {
     ctx = await setup();
     const secret = fs.readFileSync(ctx.paths.secretFile, "utf8").trim();
-    expect(fs.statSync(ctx.paths.secretFile).mode & 0o777).toBe(0o600);
+    expectMode(ctx.paths.secretFile, 0o600);
     expect(ctx.service.isInternalSecret(secret)).toBe(true);
     expect(ctx.service.isInternalSecret(secret.slice(0, -1) + "x")).toBe(false);
     expect(ctx.service.isInternalSecret("")).toBe(false);
@@ -281,7 +282,7 @@ describe("guest notes broker", () => {
     expect(ctx.logs.join("\n")).toContain("had no revision slug=" + a.slug);
   });
 
-  it("keeps each save's file apart, and removes only a deleted save's own copy after the restore window", async () => {
+  itOnUnix("picking up guest files needs Linux or macOS")("keeps each save's file apart, and removes only a deleted save's own copy after the restore window", async () => {
     const promoted = new Set();
     ctx = await setup({
       fsModule: memberOwnedFs,
@@ -309,7 +310,7 @@ describe("guest notes broker", () => {
     expect(first.slug).not.toBe(second.slug);
   });
 
-  it("releases a refused save's file, and counts refused saves toward the daily cap", async () => {
+  itOnUnix("picking up guest files needs Linux or macOS")("releases a refused save's file, and counts refused saves toward the daily cap", async () => {
     ctx = await setup({
       fsModule: memberOwnedFs,
       config: { groups: { [kGroupKey]: { enabled: true, dailyCap: 2 } } },
@@ -504,8 +505,8 @@ describe("guest notes broker", () => {
   it("keeps the broker's database files private", async () => {
     ctx = await setup({ handlers: { get_write_request: (args) => ({ request_id: args.request_id, state: "committed" }) } });
     await ctx.service.save({ kind: "note", title: "a", text: "one", claim_ref: claimRef(ctx.service) });
-    expect(fs.statSync(ctx.paths.dir).mode & 0o777).toBe(0o700);
-    for (const suffix of ["", "-wal", "-shm"]) if (fs.existsSync(ctx.paths.dbFile + suffix)) expect(fs.statSync(ctx.paths.dbFile + suffix).mode & 0o777, suffix).toBe(0o600);
+    expectMode(ctx.paths.dir, 0o700);
+    for (const suffix of ["", "-wal", "-shm"]) if (fs.existsSync(ctx.paths.dbFile + suffix)) expectMode(ctx.paths.dbFile + suffix, 0o600);
   });
 
   it("maps gbrain receipt states", () => {

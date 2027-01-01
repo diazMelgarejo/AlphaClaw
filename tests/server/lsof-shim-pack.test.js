@@ -5,12 +5,13 @@
 const fs = require("fs");
 const path = require("path");
 const { execFileSync } = require("child_process");
+const { itOnUnix } = require("../helpers/platforms");
 
 const kRepoRoot = path.resolve(__dirname, "../..");
 const kShimRel = "lib/server/lsof-shim/lsof";
 
 describe("packaging: the lsof shim ships executable", () => {
-  it("npm pack lists lib/server/lsof-shim/lsof and the file carries an execute bit", () => {
+  itOnUnix("checks an execute bit, and npm is a .cmd file")("npm pack lists lib/server/lsof-shim/lsof and the file carries an execute bit", () => {
     // Under `npm test` / vitest, node_modules/.bin leads PATH, so `npm` is the
     // copy OpenClaw ships as a dependency: npm 11 (OpenClaw 2026.9.8) prints
     // an array of pack results, npm 12 (OpenClaw 2026.10.2) an object keyed

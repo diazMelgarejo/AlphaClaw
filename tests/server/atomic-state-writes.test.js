@@ -4,6 +4,7 @@ const path = require("path");
 const { EventEmitter } = require("events");
 const express = require("express");
 const request = require("supertest");
+const { toPosixPath } = require("../helpers/posix-paths");
 
 const { registerSystemRoutes } = require("../../lib/server/routes/system");
 const { registerPairingRoutes } = require("../../lib/server/routes/pairings");
@@ -79,7 +80,8 @@ describe("atomic state writers (writeFileAtomic)", () => {
         .send({ enabled: true, schedule: "15 * * * *" });
       expect(res.status).toBe(200);
       const target = path.join(openclawDir, "cron", "system-sync.json");
-      expect(renames.some((r) => r.to === target)).toBe(true);
+      // The cron paths mix separators on Windows.
+      expect(renames.some((r) => toPosixPath(r.to) === toPosixPath(target))).toBe(true);
       expect(JSON.parse(fs.readFileSync(target, "utf8"))).toEqual({
         enabled: true,
         schedule: "15 * * * *",

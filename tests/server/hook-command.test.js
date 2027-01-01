@@ -7,6 +7,7 @@ process.env.ALPHACLAW_ROOT_DIR = path.join(tmpRoot, "root");
 
 const { runGatewayPrelaunchHook } = require("../../lib/server/gateway");
 const { runTelegramHostConsentHook, buildHostConsentEnvelope } = require("../../lib/server/telegram-host-consent");
+const { itOnUnix } = require("../helpers/platforms");
 
 // The hooks run with a fixed system PATH. On a Mac node usually lives outside
 // it (/opt/homebrew/bin, nvm), so `#!/usr/bin/env node` exits 127 unless
@@ -40,7 +41,7 @@ describe("operator hooks written for node, on a PATH without node", () => {
   afterEach(() => fs.rmSync(marker, { force: true }));
   afterAll(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
 
-  it.each(Object.keys(runners))("runs the %s hook on macOS with AlphaClaw's node and no arguments", async (name) => {
+  itOnUnix("Windows has no execute bit, so the hook never runs").each(Object.keys(runners))("runs the %s hook on macOS with AlphaClaw's node and no arguments", async (name) => {
     await runners[name]();
     expect(JSON.parse(fs.readFileSync(marker, "utf8"))).toEqual([]);
   });

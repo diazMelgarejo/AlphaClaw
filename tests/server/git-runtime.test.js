@@ -46,7 +46,7 @@ describe("cli/git runtime helpers", () => {
         env: { ALPHACLAW_GIT_SHIM_PATH: "/state/bin/git" },
       }),
     ).toBe("/state/bin/git");
-    expect(resolveGitShimPath({ env: {} })).toBe("/usr/local/bin/git");
+    expect(resolveGitShimPath({ env: {} })).toBe(path.join("/usr/local/bin", "git"));
   });
 
   it("prepends custom git shim directories to PATH", () => {

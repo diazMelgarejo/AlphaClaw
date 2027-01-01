@@ -4,6 +4,7 @@ const path = require("path");
 const { spawnSync } = require("child_process");
 const { classifyAnchor, classifyKeyRead, textLineOf } = require("../../lib/plugin/relay-guard/confirm");
 const { setup } = require("./helpers/relay-attested-harness");
+const { itOnUnix } = require("../helpers/platforms");
 
 // GST-2940: an exec that appended a single-quoted note to a memory file was
 // refused as a change to relay trust, because the note held a backtick pair
@@ -292,12 +293,12 @@ const environAllowed = () => [
 const expandRoot = (command) => command.replace(/ROOT/g, root);
 
 describe("relay guard and openclaw in plain notes (GST-2940)", () => {
-  it("has bash, zsh and dash to check against", () => {
+  itOnUnix("Git for Windows has no zsh")("has bash, zsh and dash to check against", () => {
     if (process.env.CI) expect(kMissing).toEqual([]);
     else if (kMissing.length) console.warn("relay-guard-inert-notes: missing shells " + kMissing.join(", ") + "; their rows are skipped");
   });
 
-  it("lets through each literal note, and no shell runs openclaw for any of them", () => {
+  itOnUnix("the guard reads POSIX paths and sh commands")("lets through each literal note, and no shell runs openclaw for any of them", () => {
     for (const raw of allowedNotes()) {
       const command = expandRoot(raw);
       expect(anchorOf(command), command).toBeNull();
@@ -305,7 +306,7 @@ describe("relay guard and openclaw in plain notes (GST-2940)", () => {
     }
   });
 
-  it("still refuses every neighbour that runs openclaw in bash, zsh or dash", () => {
+  itOnUnix("compares against real bash, zsh and dash")("still refuses every neighbour that runs openclaw in bash, zsh or dash", () => {
     for (const [label, command] of runningNeighbours()) {
       expect(textLineOf(command, { rootDir: root }), label).toBe(false);
       expect(anchorOf(command), label).not.toBeNull();
@@ -313,7 +314,7 @@ describe("relay guard and openclaw in plain notes (GST-2940)", () => {
     }
   });
 
-  it("leaves the shapes the guard already missed to their old verdict: none is a literal note", () => {
+  itOnUnix("compares against real bash, zsh and dash")("leaves the shapes the guard already missed to their old verdict: none is a literal note", () => {
     for (const [label, command] of unchangedGaps()) {
       expect(textLineOf(command, { rootDir: root }), label).toBe(false);
       expect(stubRunsOf(command).length, label).toBeGreaterThan(0);
@@ -352,7 +353,7 @@ describe("relay guard and openclaw in plain notes (GST-2940)", () => {
 });
 
 describe("relay guard and read-only lines that name openclaw.json (GST-2940)", () => {
-  it("lets through each read-only line, and no shell runs openclaw or changes a file for any of them", () => {
+  itOnUnix("the guard reads POSIX paths and sh commands")("lets through each read-only line, and no shell runs openclaw or changes a file for any of them", () => {
     for (const raw of allowedReads()) {
       const command = expandRoot(raw);
       expect(textLineOf(command, { rootDir: root }), command).toBe("read");
@@ -361,7 +362,7 @@ describe("relay guard and read-only lines that name openclaw.json (GST-2940)", (
     }
   });
 
-  it("still refuses every neighbour that writes a file or runs openclaw in bash, zsh or dash", () => {
+  itOnUnix("compares against real bash, zsh and dash")("still refuses every neighbour that writes a file or runs openclaw in bash, zsh or dash", () => {
     for (const [label, command, needs] of readNeighbours()) {
       expect(textLineOf(command, { rootDir: root }), label).not.toBe("read");
       expect(anchorOf(command), label).not.toBeNull();
@@ -393,7 +394,7 @@ describe("relay guard and read-only lines that name openclaw.json (GST-2940)", (
 });
 
 describe("relay guard and process environments (GST-2910)", () => {
-  it("refuses a read, exec or typed input that reaches /proc/<pid>/environ", () => {
+  itOnUnix("the guard reads POSIX paths and sh commands")("refuses a read, exec or typed input that reaches /proc/<pid>/environ", () => {
     for (const [toolName, params] of environReads()) {
       const hit = classifyKeyRead({ toolName, params, rootDir: root });
       expect(hit, JSON.stringify(params)).not.toBeNull();
@@ -401,7 +402,7 @@ describe("relay guard and process environments (GST-2910)", () => {
     }
   });
 
-  it("refuses a symlink in the workspace that lands on a process environment", () => {
+  itOnUnix("needs /proc")("refuses a symlink in the workspace that lands on a process environment", () => {
     const link = path.join(workspace, "env-link");
     fs.rmSync(link, { force: true });
     fs.symlinkSync("/proc/self/environ", link);
@@ -539,7 +540,7 @@ describe("relay guard and big globs near the guest notes broker's files (GST-342
     }
   });
 
-  it("still refuses a big glob with a page that is a symlink into guest-writes, or a folder that is one", () => {
+  itOnUnix("the guard reads POSIX paths and sh commands")("still refuses a big glob with a page that is a symlink into guest-writes, or a folder that is one", () => {
     const page = path.join(people, "zz-broker.md");
     fs.symlinkSync(path.join(root, "guest-writes", "broker-client.json"), page);
     try {
@@ -558,7 +559,7 @@ describe("relay guard and big globs near the guest notes broker's files (GST-342
     }
   });
 
-  it("still refuses globs that spell the broker's folder, fan out through it, or climb into it", () => {
+  itOnUnix("the guard reads POSIX paths and sh commands")("still refuses globs that spell the broker's folder, fan out through it, or climb into it", () => {
     for (const command of [
       "cd " + root + " && cat */broker-client.json",
       "cd " + root + " && grep -l x */*",
@@ -570,7 +571,7 @@ describe("relay guard and big globs near the guest notes broker's files (GST-342
     }
   });
 
-  it("still fails closed on a glob that matches more than 2,000 symlinks, saying the glob is too big rather than naming the broker; a real reach beside it keeps the broker's reason", () => {
+  itOnUnix("the guard reads POSIX paths and sh commands")("still fails closed on a glob that matches more than 2,000 symlinks, saying the glob is too big rather than naming the broker; a real reach beside it keeps the broker's reason", () => {
     const links = fs.mkdtempSync(path.join(root, ".openclaw", "workspace", "links-"));
     for (let i = 0; i < 2001; i += 1) fs.symlinkSync(path.join(people, "person-0.md"), path.join(links, "l" + i + ".md"));
     try {
@@ -582,7 +583,7 @@ describe("relay guard and big globs near the guest notes broker's files (GST-342
     }
   });
 
-  it("walks a relative glob from the command's folder, never from /", () => {
+  itOnUnix("the guard reads POSIX paths and sh commands")("walks a relative glob from the command's folder, never from /", () => {
     const workspace = path.join(root, ".openclaw", "workspace");
     const stars = Array.from({ length: root.split("/").filter(Boolean).length + 1 }, () => "*").join("/");
     expect(verdict("cd " + workspace + " && grep -r hi " + stars)).toBeNull();
@@ -590,7 +591,7 @@ describe("relay guard and big globs near the guest notes broker's files (GST-342
     expect(verdict("cd " + root + " && grep -r hi */*")).toBeTruthy();
   });
 
-  it("follows .. from where a symlinked match lands, as the shell does", () => {
+  itOnUnix("the guard reads POSIX paths and sh commands")("follows .. from where a symlinked match lands, as the shell does", () => {
     const sub = path.join(root, "sub");
     const link = path.join(root, ".openclaw", "workspace", "Lsub");
     fs.mkdirSync(sub);
@@ -618,7 +619,7 @@ describe("relay guard and big globs near the guest notes broker's files (GST-342
     }
   });
 
-  it("refuses a glob too big to check in the relay and environment walks too, below a real reach's own reason", () => {
+  itOnUnix("the guard reads POSIX paths and sh commands")("refuses a glob too big to check in the relay and environment walks too, below a real reach's own reason", () => {
     const links = fs.mkdtempSync(path.join(root, ".openclaw", "workspace", "links-"));
     for (let i = 0; i < 2001; i += 1) fs.symlinkSync(path.join(people, "person-0.md"), path.join(links, "l" + i + ".md"));
     // With no AlphaClaw root there is no broker folder to walk toward, so
@@ -639,7 +640,7 @@ describe("relay guard and big globs near the guest notes broker's files (GST-342
   // The box's people folder holds 31,194 pages. Its listing is served by
   // the fs the guard is given (35,000 regular files), so the case runs in
   // milliseconds without writing them; the folders and the symlink are real.
-  it("checks a 35,000-page folder behind a symlink quickly and lets it through", () => {
+  itOnUnix("the guard reads POSIX paths and sh commands")("checks a 35,000-page folder behind a symlink quickly and lets it through", () => {
     const big = path.join(root, "big-brain", "people");
     fs.mkdirSync(big, { recursive: true });
     fs.symlinkSync(path.join(root, "big-brain"), path.join(root, "big"));
@@ -838,7 +839,7 @@ describe("relay guard and link names with a space in them (GST-3439)", () => {
   };
   const shellNames = () => kRunners.filter(([, file]) => file).map(([name]) => name);
 
-  it("refuses an exec or typed input that reaches a protected file through a spaced link name, for every spelling", () => {
+  itOnUnix("the guard reads POSIX paths and sh commands")("refuses an exec or typed input that reaches a protected file through a spaced link name, for every spelling", () => {
     for (const [label, command, kind] of refusedRows()) {
       for (const toolName of ["exec", "process"]) {
         const hit = verdict(toolName, command);
@@ -850,7 +851,7 @@ describe("relay guard and link names with a space in them (GST-3439)", () => {
     }
   });
 
-  it("hands a protected path to the command in every real shell for each refused row ($'...' and $\"...\" in the shells that read them)", () => {
+  itOnUnix("compares against real bash, zsh and dash")("hands a protected path to the command in every real shell for each refused row ($'...' and $\"...\" in the shells that read them)", () => {
     for (const [label, command, , only] of refusedRows()) {
       expect(shellsReaching(command), label).toEqual(shellNames().filter((name) => !only || only.includes(name.replace(/^openclaw-/, ""))));
     }
@@ -1001,21 +1002,21 @@ describe("relay guard and anchor changes spelled as brace lists (GST-3457)", () 
     ["a range with quoted ends, which bash keeps literal", "grep -n -- openclaw notes/log-{'001..300'}.txt"],
   ];
 
-  it("refuses an openclaw change spelled as a brace list, which runs openclaw in bash and zsh", () => {
+  itOnUnix("compares against real bash, zsh and dash")("refuses an openclaw change spelled as a brace list, which runs openclaw in bash and zsh", () => {
     for (const [label, command, args, shells] of runningRows()) {
       expect(anchorOf(command), label).not.toBeNull();
       expect(changeRunsOf(command, args), label).toEqual(shellsOf(shells));
     }
   });
 
-  it("refuses a change to openclaw.json named through a brace list, which bash and zsh make", () => {
+  itOnUnix("compares against real bash, zsh and dash")("refuses a change to openclaw.json named through a brace list, which bash and zsh make", () => {
     for (const [label, command] of fileRows()) {
       expect(anchorOf(command), label).not.toBeNull();
       expect(effectsOf(command).changed.sort(), label).toEqual(expanding);
     }
   });
 
-  it("refuses a trust env name spelled through a brace list", () => {
+  itOnUnix("compares against real bash, zsh and dash")("refuses a trust env name spelled through a brace list", () => {
     const command = "echo ALPHACLAW_RELAY_{CAPY_OWNERS,X}=1 >> memory/n.sh";
     expect(anchorOf(command)?.action).toContain("ALPHACLAW_RELAY_CAPY_OWNERS");
     if (kBash) expect(spawnSync(kBash, ["-c", "echo ALPHACLAW_RELAY_{CAPY_OWNERS,X}=1"], { encoding: "utf8" }).stdout).toContain("ALPHACLAW_RELAY_CAPY_OWNERS=1");

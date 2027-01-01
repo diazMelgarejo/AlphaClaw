@@ -37,9 +37,9 @@ describe("git-askpass-script", () => {
       osModule: osMock,
     });
 
-    expect(dir).toBe("/tmpx/alphaclaw-askpass-RANDOM");
-    expect(scriptPath).toBe("/tmpx/alphaclaw-askpass-RANDOM/askpass.sh");
-    expect(calls[0]).toBe("/tmpx/alphaclaw-askpass-");
+    expect(dir).toBe(path.join("/tmpx", "alphaclaw-askpass-") + "RANDOM");
+    expect(scriptPath).toBe(path.join("/tmpx", "alphaclaw-askpass-RANDOM", "askpass.sh"));
+    expect(calls[0]).toBe(path.join("/tmpx", "alphaclaw-askpass-"));
     expect(calls[1].opts).toEqual({ mode: 0o700 });
     // Never a predictable pid-named path.
     expect(scriptPath).not.toMatch(/askpass-\d+\.sh$/);

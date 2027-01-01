@@ -3,6 +3,7 @@ const os = require("os");
 const path = require("path");
 const { execFileSync } = require("child_process");
 const { readRegularFileBounded } = require("../../lib/server/utils/bounded-file");
+const { itOnUnix, kIsWindows } = require("../helpers/platforms");
 
 describe("bounded nonblocking regular-file reader", () => {
   let root;
@@ -61,10 +62,12 @@ describe("bounded nonblocking regular-file reader", () => {
     fs.symlinkSync(path.join(root, "actual"), path.join(root, "logical"));
     expect(readRegularFileBounded(path.join(root, "logical/config"))).toBe("data");
     fs.symlinkSync(file, path.join(root, "leaf"));
-    expect(() => readRegularFileBounded(path.join(root, "leaf"))).toThrow(expect.objectContaining({ code: "ELOOP" }));
+    // Windows has no O_NOFOLLOW; the later identity check refuses the link there.
+    const code = kIsWindows ? "FILE_IDENTITY_CHANGED" : "ELOOP";
+    expect(() => readRegularFileBounded(path.join(root, "leaf"))).toThrow(expect.objectContaining({ code }));
   });
 
-  it("refuses a real FIFO promptly without a writer", () => {
+  itOnUnix("Windows has no FIFO files")("refuses a real FIFO promptly without a writer", () => {
     fs.unlinkSync(file);
     execFileSync("mkfifo", [file]);
     const script = `try { require(process.argv[1]).readRegularFileBounded(process.argv[2]); process.exitCode = 1; } catch (error) { process.stdout.write(error.code); }`;

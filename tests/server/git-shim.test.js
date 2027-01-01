@@ -2,6 +2,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { execFileSync, spawnSync } = require("child_process");
+const { describeOnUnix } = require("../helpers/platforms");
 
 // Hosts that drive git through their own credential helper (e.g. Conductor
 // exports GIT_ASKPASS/ASKPASS_*) leak those vars into every child env. These
@@ -279,7 +280,7 @@ describe("server git shim scripts", () => {
     expect(log).not.toContain("ASKPASS_USER=");
   });
 
-  describe("absolute paths through symlinked directories (GST-1654)", () => {
+  describeOnUnix("the git shim is a shell script")("absolute paths through symlinked directories (GST-1654)", () => {
     const kSystemGit = String(execFileSync("sh", ["-c", "command -v git"])).trim();
 
     const createSymlinkFixture = () => {

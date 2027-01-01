@@ -401,9 +401,12 @@ describe("server/webhooks-db", () => {
     const stmt = seed.prepare(
       "INSERT INTO webhook_requests (hook_name, method, payload, gateway_status) VALUES (?, 'POST', '{}', 200)",
     );
+    // One transaction: thousands of separate commits are very slow on Windows.
+    seed.exec("BEGIN");
     for (let index = 0; index < kMaxRequestsTotal + 400; index += 1) {
       stmt.run(`legacy-${index % 4}`);
     }
+    seed.exec("COMMIT");
     seed.close();
 
     currentWebhooksDb = loadWebhooksDb();

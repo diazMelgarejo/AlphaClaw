@@ -9,6 +9,7 @@ const {
 } = require("../../lib/server/team/gateway-config");
 const { createTeamStateStore } = require("../../lib/server/team/state");
 const { createTeamPresence } = require("../../lib/server/team/presence");
+const { expectMode } = require("../helpers/platforms");
 
 const kMembers = [
   { email: "owner@example.com", role: "admin", disabled: false },
@@ -169,8 +170,7 @@ describe("server/team/gateway-config (4.4)", () => {
     it("persists team-state.json owner-only (0600) — it can hold the prior gateway secret (H6)", async () => {
       const service = makeService(kMembers);
       await service.applyTeamGatewayConfig();
-      const mode = fs.statSync(stateStore.path).mode & 0o777;
-      expect(mode).toBe(0o600);
+      expectMode(stateStore.path, 0o600);
     });
   });
 });

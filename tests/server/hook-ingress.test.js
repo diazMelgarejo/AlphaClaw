@@ -16,6 +16,7 @@ const {
 } = require("../../lib/server/hook-ingress/verify");
 const { hookIngressSecretsPath } = require("../../lib/server/hook-ingress/policy");
 const { buildGatewayBindCard } = require("../../lib/server/doctor/gateway-bind-card");
+const { expectMode } = require("../helpers/platforms");
 
 // GST-2134 PR 1: one edge decision for /hooks, built-ins closed by default.
 
@@ -336,8 +337,7 @@ describe("built-in /hooks/agent and /hooks/wake", () => {
     try {
       h.hookIngress.setBuiltinEnabled("agent", true);
       const own = h.hookIngress.mintToken("agent");
-      const mode = fs.statSync(hookIngressSecretsPath(h.rootDir)).mode & 0o777;
-      expect(mode).toBe(0o600);
+      expectMode(hookIngressSecretsPath(h.rootDir), 0o600);
       expect(fs.readFileSync(hookIngressSecretsPath(h.rootDir), "utf8")).not.toContain(own);
       const res = await request(h.app).post("/hooks/agent?token=" + own).send({ message: "hi" });
       expect(res.status).toBe(200);

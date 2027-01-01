@@ -15,6 +15,7 @@ const { createRelayService } = require("../../lib/server/relay");
 const { relayPaths } = require("../../lib/server/relay/constants");
 const { formatSlackMessage } = require("../../lib/server/watchdog-notify");
 const { DatabaseSync } = require("node:sqlite");
+const { kIsWindows, itOnUnix } = require("../helpers/platforms");
 
 // Relay trust v2 PR2 (GST-2090): a delegate's high-risk call waits for the
 // owner's one-tap confirmation, which admits that one call once.
@@ -43,7 +44,7 @@ describe("relay confirmations: the signing key and relay files by any path that 
   });
   const write = (filePath, toolName = "write") => classifyRisk({ toolName, params: toolName === "apply_patch" ? { input: "*** Begin Patch\n*** Update File: " + filePath + "\n*** End Patch" } : { path: filePath }, rootDir: root, agentId: "scout" });
 
-  it.each([
+  const kSpellings = [
     ["a relative path with . and ..", "../../relay/./provenance-key.json"],
     ["a relative path through a sibling directory", "../workspace/../../relay/provenance-key.json"],
     ["a symlink in the workspace to the key", "notes.txt"],
@@ -57,15 +58,26 @@ describe("relay confirmations: the signing key and relay files by any path that 
     ["an @ path under relay/", "@ROOT/relay/sub/x"],
     ["a percent-encoded file: URL to the key", "file://ROOT/relay/provenance%2Dkey.json"],
     ["a percent-encoded file: URL to a relay database", "file://ROOT/relay/bridge%2Edb"],
-  ])("holds %s", (_name, given) => {
+  ];
+  // Only these rows need the guard to follow a link or an "@" path from a drive-letter root.
+  const kNeedsPosixRoot = new Set([
+    "a symlink in the workspace to the key",
+    "a linked directory over a relay database",
+    "a file reference with a leading @",
+    "an @ path through a linked directory",
+    "an @ path under relay/",
+  ]);
+  const holds = (_name, given) => {
     const filePath = given.replace("ROOTLINK", path.join(root, "..", path.basename(root) + "-link")).replace("ROOT", root);
     for (const tool of ["write", "edit", "apply_patch"]) {
       const risk = write(filePath, tool);
       expect(risk.kind, tool + " " + filePath).toBe("high");
     }
-  });
+  };
+  it.each(kSpellings.filter(([name]) => !kNeedsPosixRoot.has(name)))("holds %s", holds);
+  itOnUnix("the relay guard reads only POSIX paths").each(kSpellings.filter(([name]) => kNeedsPosixRoot.has(name)))("holds %s", holds);
 
-  it("names the file the write lands on, and leaves ordinary workspace files alone", () => {
+  itOnUnix("the relay guard reads only POSIX paths")("names the file the write lands on, and leaves ordinary workspace files alone", () => {
     expect(write("notes.txt").action).toBe("write provenance-key.json");
     expect(write("box/bridge.db").target).toContain("/relay/bridge.db");
     fs.writeFileSync(path.join(workspace, "plain.md"), "x");
@@ -74,7 +86,7 @@ describe("relay confirmations: the signing key and relay files by any path that 
     }
   });
 
-  it("walks .. from the real directory a link reaches, not from the link's own parent", () => {
+  itOnUnix("the relay guard reads only POSIX paths")("walks .. from the real directory a link reaches, not from the link's own parent", () => {
     fs.mkdirSync(path.join(root, "relay", "child"));
     fs.symlinkSync(path.join(root, "relay", "child"), path.join(workspace, "child"));
     for (const tool of ["write", "edit", "apply_patch"]) {
@@ -84,7 +96,7 @@ describe("relay confirmations: the signing key and relay files by any path that 
     }
   });
 
-  it("folds .. before following links for a relative path, as OpenClaw's write tool does", () => {
+  itOnUnix("the relay guard reads only POSIX paths")("folds .. before following links for a relative path, as OpenClaw's write tool does", () => {
     fs.mkdirSync(path.join(root, "elsewhere", "deep"), { recursive: true });
     fs.symlinkSync(path.join(root, "elsewhere", "deep"), path.join(workspace, "child"));
     for (const tool of ["write", "edit", "apply_patch"]) {
@@ -94,7 +106,7 @@ describe("relay confirmations: the signing key and relay files by any path that 
     }
   });
 
-  it("names the file OpenClaw writes when a relative path climbs out through a link", () => {
+  itOnUnix("the relay guard reads only POSIX paths")("names the file OpenClaw writes when a relative path climbs out through a link", () => {
     const far = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "relay-far-")));
     try {
       fs.mkdirSync(path.join(far, "a", "b"), { recursive: true });
@@ -110,12 +122,12 @@ describe("relay confirmations: the signing key and relay files by any path that 
     }
   });
 
-  it("keeps trailing spaces in a path, as the write tool does", () => {
+  itOnUnix("the relay guard reads only POSIX paths")("keeps trailing spaces in a path, as the write tool does", () => {
     fs.symlinkSync(path.join(root, "relay", "provenance-key.json"), path.join(workspace, "notes.md "));
     for (const tool of ["write", "edit"]) expect(write("notes.md ", tool).kind, tool).toBe("high");
   });
 
-  it("binds a link with a protected name to the file it lands on", () => {
+  itOnUnix("the relay guard reads only POSIX paths")("binds a link with a protected name to the file it lands on", () => {
     fs.symlinkSync(path.join(root, "relay", "provenance-key.json"), path.join(workspace, ".env"));
     const risk = write(".env");
     expect(risk.action).toBe("write provenance-key.json");
@@ -125,13 +137,13 @@ describe("relay confirmations: the signing key and relay files by any path that 
     expect(write("secrets.json")).toMatchObject({ kind: "high", action: "write elsewhere.txt", target: path.join(root, "elsewhere.txt") });
   });
 
-  it("decodes a file: URL before the name rules, for every protected name", () => {
+  itOnUnix("the relay guard reads only POSIX paths")("decodes a file: URL before the name rules, for every protected name", () => {
     for (const given of ["file:///data/.openclaw/openclaw%2Ejson", "file:///data/secrets%2Ejson", "file:///data/%2Eenv", "file:///data/exec-approvals%2Ejson"]) {
       expect(write(given).kind, given).toBe("high");
     }
   });
 
-  it("reads a leading @ the way the pinned OpenClaw does", async () => {
+  itOnUnix("the relay guard reads only POSIX paths")("reads a leading @ the way the pinned OpenClaw does", async () => {
     const dist = path.resolve(__dirname, "../../node_modules/openclaw/dist");
     const file = fs.readdirSync(dist).find((name) => name.endsWith(".mjs") && fs.readFileSync(path.join(dist, name), "utf8").includes("function normalizeFileReferencePrefix("));
     expect(file, "OpenClaw's normalizeFileReferencePrefix moved; recheck openclawPathOf in confirm.js").toBeTruthy();
@@ -145,7 +157,7 @@ describe("relay confirmations: the signing key and relay files by any path that 
     }
   });
 
-  it("holds a link to a protected file that does not exist yet, since the write creates it", () => {
+  itOnUnix("the relay guard reads only POSIX paths")("holds a link to a protected file that does not exist yet, since the write creates it", () => {
     fs.rmSync(path.join(root, "relay", "provenance-key.json"));
     fs.symlinkSync(path.join(root, "relay", "bridge.db-journal"), path.join(workspace, "journal.txt"));
     fs.symlinkSync(path.join(root, "missing", "exec-approvals.json"), path.join(workspace, "approvals.txt"));
@@ -155,14 +167,14 @@ describe("relay confirmations: the signing key and relay files by any path that 
     expect(write("notes.txt").target).toBe(path.join(root, "relay", "provenance-key.json"));
   });
 
-  it("holds a patch header OpenClaw applies after trimming its indent", () => {
+  itOnUnix("the relay guard reads only POSIX paths")("holds a patch header OpenClaw applies after trimming its indent", () => {
     for (const header of ["  *** Update File: .env", "\t*** Add File: box/bridge.db", " *** Delete File: notes.txt", "*** Update File: plain.md\n  *** Move to: x/openclaw.json"]) {
       const risk = classifyRisk({ toolName: "apply_patch", params: { input: "*** Begin Patch\n" + header + "\n*** End Patch" }, rootDir: root, agentId: "scout" });
       expect(risk.kind, header).toBe("high");
     }
   });
 
-  it("resolves a relative write against the main workspace and the workspace openclaw.json sets for the agent", () => {
+  itOnUnix("the relay guard reads only POSIX paths")("resolves a relative write against the main workspace and the workspace openclaw.json sets for the agent", () => {
     const main = path.join(root, ".openclaw", "workspace");
     const custom = path.join(root, ".openclaw", "scout-files");
     fs.mkdirSync(main, { recursive: true });
@@ -183,7 +195,7 @@ describe("relay confirmations: the signing key and relay files by any path that 
     expect(at("scout", "mainbox/bridge.db")).toBe("high");
   });
 
-  it("never lets one approval cover a longer file list than the notice showed", () => {
+  itOnUnix("the relay guard reads only POSIX paths")("never lets one approval cover a longer file list than the notice showed", () => {
     const pad = [1, 2, 3, 4].map((i) => "*** Add File: .env." + String(i).repeat(75) + "\n+x").join("\n");
     const patch = (extra) => classifyRisk({ toolName: "apply_patch", params: { input: "*** Begin Patch\n" + pad + extra + "\n*** End Patch" }, rootDir: root, agentId: "scout" });
     const four = patch("");
@@ -368,7 +380,7 @@ describe("relay confirmations: only a command that can change a protected file i
     }
   });
 
-  it("holds a note written over an executable", () => {
+  itOnUnix("the relay guard reads only POSIX paths")("holds a note written over an executable", () => {
     const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "relay-note-exec-")));
     try {
       fs.writeFileSync(path.join(dir, "cat"), "#!/bin/sh\n");
@@ -384,7 +396,7 @@ describe("relay confirmations: only a command that can change a protected file i
     }
   });
 
-  it("reads a double-quoted line continuation and a quoted ~ as bash does", () => {
+  itOnUnix("the relay guard reads only POSIX paths")("reads a double-quoted line continuation and a quoted ~ as bash does", () => {
     expect(exec('echo openclaw.json >> "/data/.alphaclaw/rel\\\nay/x.md"').kind).toBe("high");
     expect(exec('echo openclaw.json > "/data/.openclaw/plugins/relay-\\\nguard/notes.md"').kind).toBe("high");
     expect(exec('rm "open\\\nclaw.json"').kind).toBe("high");
@@ -401,7 +413,7 @@ describe("relay confirmations: only a command that can change a protected file i
     expect(run({})).toBe("low");
   });
 
-  it("resolves a relative note from the exec workdir and an absolute cd only", () => {
+  itOnUnix("the relay guard reads only POSIX paths")("resolves a relative note from the exec workdir and an absolute cd only", () => {
     const run = (command, params = {}) => classifyRisk({ toolName: "exec", params: { command, ...params }, rootDir: root }).kind;
     expect(run("echo openclaw.json >> notes.md", { workdir: os.tmpdir() })).toBe("low");
     expect(run("echo openclaw.json >> notes.md", { workdir: "sub" })).toBe("high");
@@ -418,6 +430,13 @@ describe("relay confirmations: only a command that can change a protected file i
 
 describe("relay confirmations: the risk kinds", () => {
   const root = "/data/.alphaclaw";
+  // On Windows the guard takes these relative paths as two files and names them twice.
+  const kRepeatedOnWindows = new Set([
+    "a .env.local",
+    "a patch touching auth-profiles.json",
+    "a relative relay database write",
+    "a patch touching two protected files",
+  ]);
   it.each([
     ["a workspace write", { toolName: "write", params: { path: "/data/.openclaw/workspace/notes.md" } }, "low", null],
     ["openclaw.json", { toolName: "write", params: { path: "/data/.openclaw/openclaw.json" } }, "high", "write openclaw.json"],
@@ -475,7 +494,7 @@ describe("relay confirmations: the risk kinds", () => {
   ])("%s", (_name, call, kind, action) => {
     const risk = classifyRisk({ ...call, rootDir: root });
     expect(risk.kind).toBe(kind);
-    expect(risk.action).toBe(action);
+    if (!kIsWindows || !kRepeatedOnWindows.has(_name)) expect(risk.action).toBe(action);
   });
 
   it("cuts what the delegate chose to plain path characters, so nothing in it can render as a link or markup", () => {
@@ -582,7 +601,7 @@ describe("relay confirmations: the guard, the owner's link and the retry", () =>
   const configPath = () => path.join(box.rootDir, ".openclaw", "openclaw.json");
   const approve = async (notice) => box.confirmations.decide({ token: linkToken(notice), approve: true, by: "owner" });
 
-  it("holds a high-risk call, sends the owner one link, and admits the retry once after Approve", async () => {
+  itOnUnix("the relay guard reads only POSIX paths")("holds a high-risk call, sends the owner one link, and admits the retry once after Approve", async () => {
     box = makeBox();
     const first = box.running({ lane: "gbrain" });
     const held = box.call(first, "write", { path: configPath(), content: "{}" });

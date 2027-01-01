@@ -7,6 +7,7 @@ const {
   resolveSelfDependency,
   resolveSelfUpdatePackage,
 } = require("../../lib/server/self-dependency");
+const { posixFs, toPosixPath } = require("../helpers/posix-paths");
 
 describe("server/self-dependency", () => {
   describe("looksLikeGitDependency", () => {
@@ -30,7 +31,7 @@ describe("server/self-dependency", () => {
   });
 
   describe("resolveSelfDependency", () => {
-    const makeFs = (pkgByPath) => ({
+    const makeFs = (pkgByPath) => posixFs({
       ...fs,
       existsSync: (p) => Object.prototype.hasOwnProperty.call(pkgByPath, p),
       readFileSync: (p) => {
@@ -142,7 +143,7 @@ describe("server/self-dependency", () => {
         fsImpl,
         startDir: "/app/node_modules/alphaclaw/lib/server",
         readFile: (pkgPath) => {
-          seen.push(pkgPath);
+          seen.push(toPosixPath(pkgPath));
           return JSON.stringify({ dependencies: { alphaclaw: "0.10.369" } });
         },
       });

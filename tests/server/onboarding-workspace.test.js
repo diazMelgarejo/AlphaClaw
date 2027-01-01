@@ -71,6 +71,8 @@ describe("server/onboarding/workspace bootstrap prompt sync", () => {
   const kSetupUiTemplatePath = path.join(kSetupDir, "core-prompts", "setup-ui.md");
   const kConfigPath = path.join(OPENCLAW_DIR, "openclaw.json");
   const kGoogleStatePath = path.join(OPENCLAW_DIR, "gogcli", "state.json");
+  const { toPosixPath } = require("../helpers/posix-paths");
+  const { kIsWindows } = require("../helpers/platforms");
 
   const buildTemplateMockFs = ({ tools, agents }) => ({
     readFileSync: vi.fn((target) => {
@@ -385,17 +387,19 @@ describe("server/onboarding/workspace bootstrap prompt sync", () => {
 
     const mockFs = {
       readFileSync: vi.fn((target) => {
-        if (target === kToolsTemplatePath) return "Setup: {{SETUP_UI_URL}}";
-        if (target === kAgentsSourcePath) return "AGENTS TEMPLATE";
-        if (target === kConfigPath) return config;
-        if (target === kGoogleStatePath) return googleState;
+        // The product joins some of these with "/".
+        const file = toPosixPath(target);
+        if (file === toPosixPath(kToolsTemplatePath)) return "Setup: {{SETUP_UI_URL}}";
+        if (file === toPosixPath(kAgentsSourcePath)) return "AGENTS TEMPLATE";
+        if (file === toPosixPath(kConfigPath)) return config;
+        if (file === toPosixPath(kGoogleStatePath)) return googleState;
         throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
       }),
       existsSync: vi.fn((target) => target === kGoogleStatePath),
       // No renameSync on this mock: writeFileAtomic degrades to a plain
       // writeFileSync at the final path.
       writeFileSync: vi.fn((target) => {
-        if (String(target).startsWith(brokenWorkspace)) {
+        if (toPosixPath(target).startsWith(brokenWorkspace)) {
           throw new Error("read-only workspace");
         }
       }),
@@ -576,10 +580,12 @@ describe("server/onboarding/workspace bootstrap prompt sync", () => {
     });
     const makeFs = ({ restartFlagPending }) => ({
       readFileSync: vi.fn((target) => {
-        if (target === kToolsTemplatePath) return "Setup: {{SETUP_UI_URL}}";
-        if (target === kAgentsSourcePath) return "AGENTS TEMPLATE";
-        if (target === kConfigPath) return config;
-        if (target === kRestartRequiredFlagPath) {
+        // The product joins some of these with "/".
+        const file = toPosixPath(target);
+        if (file === toPosixPath(kToolsTemplatePath)) return "Setup: {{SETUP_UI_URL}}";
+        if (file === toPosixPath(kAgentsSourcePath)) return "AGENTS TEMPLATE";
+        if (file === toPosixPath(kConfigPath)) return config;
+        if (file === toPosixPath(kRestartRequiredFlagPath)) {
           if (restartFlagPending) {
             return JSON.stringify({ reason: "telegram_actions_enabled" });
           }
@@ -1323,11 +1329,14 @@ describe("server/onboarding/workspace bootstrap prompt sync", () => {
   it("runs gog's keyring setup with the gog allowlist, never the setup password or platform tokens", () => {
     const scratch = realFs.mkdtempSync(path.join(require("os").tmpdir(), "gog-keyring-env-"));
     const envPath = path.join(scratch, "env.json");
-    realFs.writeFileSync(
-      path.join(scratch, "gog"),
-      `#!${process.execPath}\nrequire("fs").writeFileSync(${JSON.stringify(envPath)}, JSON.stringify(process.env));\n`,
-      { mode: 0o755 },
-    );
+    const fakeGog = `require("fs").writeFileSync(${JSON.stringify(envPath)}, JSON.stringify(process.env));\n`;
+    if (kIsWindows) {
+      // Windows finds a command by its extension, not by a "#!" line.
+      realFs.writeFileSync(path.join(scratch, "gog.js"), fakeGog);
+      realFs.writeFileSync(path.join(scratch, "gog.cmd"), `@"${process.execPath}" "%~dp0gog.js" %*\r\n`);
+    } else {
+      realFs.writeFileSync(path.join(scratch, "gog"), `#!${process.execPath}\n${fakeGog}`, { mode: 0o755 });
+    }
     vi.stubEnv("PATH", `${scratch}${path.delimiter}${process.env.PATH}`);
     vi.stubEnv("SETUP_PASSWORD", "not-a-real-value");
     vi.stubEnv("RAILWAY_TOKEN", "not-a-real-value");

@@ -8,6 +8,7 @@ const { openBridgeStore } = require("../../lib/server/relay/bridge-store");
 const { createRelayOutbound } = require("../../lib/server/relay/outbound");
 const { kResultPartChars } = require("../../lib/server/relay/bridge");
 const { createRelayTools } = require("../../lib/server/relay/mcp-tools");
+const { expectMode } = require("../helpers/platforms");
 
 // Owner provenance and long messages both ways (GST-2090 PR4). The guard
 // records which Telegram message started the owner's turn and sets
@@ -144,7 +145,7 @@ describe("relay owner provenance: AlphaClaw signs and a thread verifies", () => 
     const again = box.outbound.prepareOutbound({ to: kThread, text: "replayed", provenanceRef: ref });
     expect(again.provenance).toBe(false);
     expect(again.metadata.relay_provenance).toBeUndefined();
-    expect(fs.statSync(path.join(box.relayDir, "provenance-key.json")).mode & 0o777).toBe(0o600);
+    expectMode(path.join(box.relayDir, "provenance-key.json"), 0o600);
   });
 
   it("an expired or unknown claim signs nothing", () => {
@@ -290,7 +291,7 @@ describe("relay owner provenance: fix round (GST-2090 PR4 review)", () => {
     expect(result.ok).toBe(true);
     expect(Object.keys(result.files)).toContain("provenance-key.json");
     expect(fs.readFileSync(path.join(result.path, "provenance-key.json"), "utf8")).toBe(raw);
-    expect(fs.statSync(path.join(result.path, "provenance-key.json")).mode & 0o777).toBe(0o600);
+    expectMode(path.join(result.path, "provenance-key.json"), 0o600);
   });
 });
 

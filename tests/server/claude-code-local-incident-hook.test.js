@@ -121,6 +121,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { createClaudeCodeLocalService } = require("../../lib/server/claude-code-local");
 const { kManagedClaudeMdMarker } = require("../../lib/server/claude-code-local/incident-bundle");
+const { posixFs } = require("../helpers/posix-paths");
 
 const kHookPaths = {
   root: "/data/claude-code-local",
@@ -204,7 +205,8 @@ const createHookService = ({ incidentEvidence } = {}) => {
   const logger = { log: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const service = createClaudeCodeLocalService({
     env: {},
-    fsModule,
+    // The fake is keyed by "/" paths; Windows builds "\\" ones.
+    fsModule: posixFs(fsModule),
     tmux: driver,
     runStream: createHookRunStream(),
     logger,

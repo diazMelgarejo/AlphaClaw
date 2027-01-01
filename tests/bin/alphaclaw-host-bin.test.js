@@ -2,6 +2,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { execFileSync, execSync } = require("child_process");
+const { kIsWindows } = require("../helpers/platforms");
 
 // Where `alphaclaw start` puts the binaries it provides (git auth shim,
 // systemctl shim, gog): /usr/local/bin for a root install, <root>/bin first on
@@ -41,16 +42,39 @@ const childProcess = require("child_process");
 
 if (process.env.ALPHACLAW_TEST_UID) process.getuid = () => Number(process.env.ALPHACLAW_TEST_UID);
 const hostWrites = [];
-const isHostPath = (target) => /^\\/(usr\\/local\\/bin|etc)\\//.test(String(target || ""));
+// A Windows host builds these paths with "\\" and may add a drive letter.
+const toPosix = (target) => String(target || "").split(path.sep).join("/").replace(/^[A-Za-z]:/, "");
+const isHostPath = (target) => /^\\/(usr\\/local\\/bin|etc)\\//.test(toPosix(target));
 for (const op of ["writeFileSync", "copyFileSync", "chmodSync", "unlinkSync", "renameSync", "symlinkSync"]) {
   const real = fs[op];
   fs[op] = function (...args) {
     const target = op === "copyFileSync" || op === "renameSync" || op === "symlinkSync" ? args[1] : args[0];
     if (isHostPath(target)) {
-      hostWrites.push(op + " " + target);
+      hostWrites.push(op + " " + toPosix(target));
       return undefined;
     }
     return real.apply(this, args);
+  };
+}
+if (${kIsWindows}) {
+  // Windows has no execute bit, and /usr/local/bin there is a folder on the
+  // current drive: act like Linux, where only root can write to it.
+  const realStat = fs.statSync;
+  fs.statSync = function (...args) {
+    const stat = realStat.apply(this, args);
+    if (stat && stat.isFile()) stat.mode |= 0o111;
+    return stat;
+  };
+  const isHostDir = (target) => /^\\/(usr\\/local\\/bin|etc)(\\/|$)/.test(toPosix(target));
+  const realMkdir = fs.mkdirSync;
+  fs.mkdirSync = function (target, ...rest) {
+    return isHostDir(target) ? undefined : realMkdir.call(this, target, ...rest);
+  };
+  const realAccess = fs.accessSync;
+  fs.accessSync = function (target, ...rest) {
+    if (!isHostDir(target)) return realAccess.call(this, target, ...rest);
+    if (process.getuid() !== 0) throw Object.assign(new Error("EACCES"), { code: "EACCES" });
+    return undefined;
   };
 }
 childProcess.execSync = (command) => {
@@ -97,6 +121,7 @@ Module._load = function patchedLoad(request, parent) {
       SETUP_PASSWORD: "test-password",
       ALPHACLAW_ROOT_DIR: rootDir,
       HOME: rootDir,
+      USERPROFILE: rootDir,
       XDG_CONFIG_HOME: path.join(rootDir, ".config"),
       ALPHACLAW_OPENCLAW_WRAPPER_PATH: path.join(tmpDir, "wrapper-openclaw.sh"),
       ALPHACLAW_PROFILE_SNIPPET_PATH: path.join(tmpDir, "profile-openclaw.sh"),
@@ -109,7 +134,9 @@ Module._load = function patchedLoad(request, parent) {
     delete env.ALPHACLAW_GIT_SHIM_PATH;
     delete env.PORT;
     delete env.GITHUB_WORKSPACE_REPO;
-    if (uid !== undefined) env.ALPHACLAW_TEST_UID = String(uid);
+    // Windows has no process.getuid, which the product reads as root.
+    const fakeUid = uid ?? (kIsWindows ? 1000 : undefined);
+    if (fakeUid !== undefined) env.ALPHACLAW_TEST_UID = String(fakeUid);
     if (gitShimPath) env.ALPHACLAW_GIT_SHIM_PATH = gitShimPath;
     if (existingSystemctl) env.ALPHACLAW_TEST_EXISTING_SYSTEMCTL = existingSystemctl;
     const output = execSync(`node "${binPath}" start`, { stdio: "pipe", encoding: "utf8", env });
@@ -128,7 +155,8 @@ Module._load = function patchedLoad(request, parent) {
     expect(fs.readFileSync(path.join(managedBin, "git"), "utf8")).toContain("# Git auth shim");
     expect(fs.readFileSync(path.join(managedBin, "systemctl"), "utf8")).toContain("systemctl shim");
     expect(fs.readFileSync(path.join(managedBin, "gog"), "utf8")).toContain("fake-gog");
-    expect(fs.statSync(path.join(managedBin, "gog")).mode & 0o111).not.toBe(0);
+    // Windows has no execute bit.
+    if (!kIsWindows) expect(fs.statSync(path.join(managedBin, "gog")).mode & 0o111).not.toBe(0);
     expect(output).toContain(`AlphaClaw's git shim, systemctl shim and gog live in ${managedBin}`);
     expect(fs.readFileSync(path.join(tmpDir, "wrapper-openclaw.sh"), "utf8")).toContain(kManagedPathLine());
     expect(fs.readFileSync(path.join(tmpDir, "profile-openclaw.sh"), "utf8")).toContain(kManagedPathLine());
@@ -231,14 +259,17 @@ Module._load = function patchedLoad(request, parent) {
     expect(fs.readFileSync(operatorScript, "utf8")).toBe(operatorBody);
 
     // A symlink pointing to an old-looking file is rejected via O_NOFOLLOW (never overwrites target).
-    const symlinkTarget = path.join(tmpDir, "symlink-target");
-    const targetBody = "#!/bin/bash\n# systemctl shim for Docker (symlink target)\n";
-    fs.writeFileSync(symlinkTarget, targetBody, { mode: 0o755 });
-    const symlinkPath = path.join(tmpDir, "symlink-systemctl");
-    fs.symlinkSync(symlinkTarget, symlinkPath);
-    const { output: symOutput } = boot({ existingSystemctl: symlinkPath });
-    expect(symOutput).not.toContain("[alphaclaw] systemctl shim updated");
-    expect(fs.readFileSync(symlinkTarget, "utf8")).toBe(targetBody);
+    // Not on Windows: it has no O_NOFOLLOW, and the shim is for Linux only.
+    if (!kIsWindows) {
+      const symlinkTarget = path.join(tmpDir, "symlink-target");
+      const targetBody = "#!/bin/bash\n# systemctl shim for Docker (symlink target)\n";
+      fs.writeFileSync(symlinkTarget, targetBody, { mode: 0o755 });
+      const symlinkPath = path.join(tmpDir, "symlink-systemctl");
+      fs.symlinkSync(symlinkTarget, symlinkPath);
+      const { output: symOutput } = boot({ existingSystemctl: symlinkPath });
+      expect(symOutput).not.toContain("[alphaclaw] systemctl shim updated");
+      expect(fs.readFileSync(symlinkTarget, "utf8")).toBe(targetBody);
+    }
   });
 
   it.each([501, 0])("macOS, uid %i: keeps gog in ~/.local/bin, installs no systemctl shim and writes nothing under /usr/local/bin or /etc", (uid) => {

@@ -14,6 +14,7 @@ const {
   kDeploymentOnlyEnvKeys,
   kDeploymentSecretEnvKeys,
 } = require("../../../lib/server/deployment-only-env");
+const { itOnUnix } = require("../../helpers/platforms");
 
 const mkTempDir = (prefix) => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 
@@ -44,7 +45,7 @@ describe("trace-state & .echo-hmac-key security guards (relay-guard + /api/brows
     expect(kDeploymentSecretEnvKeys).toContain("GBRAIN_TRACE_KEY");
   });
 
-  it("blocks delegate reads and writes on .echo-hmac-key, .trace-key, and trace-state/ in relay-guard", () => {
+  itOnUnix("the guard reads POSIX paths and sh commands")("blocks delegate reads and writes on .echo-hmac-key, .trace-key, and trace-state/ in relay-guard", () => {
     const rootDir = mkTempDir("alphaclaw-trace-guard-root-");
     const traceStateDir = mkTempDir("alphaclaw-trace-state-");
     const gbrainHome = mkTempDir("alphaclaw-trace-gbrain-");

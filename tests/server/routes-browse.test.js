@@ -6,6 +6,7 @@ const express = require("express");
 const request = require("supertest");
 
 const { registerBrowseRoutes } = require("../../lib/server/routes/browse");
+const { itOnUnix } = require("../helpers/platforms");
 
 // Roots are minted per test; the registry + module-scope afterEach keeps a
 // full run from leaking ~90 directories (some holding git repos) into
@@ -19,7 +20,8 @@ const createTestRoot = () => {
 };
 afterEach(() => {
   while (kTempDirs.length) {
-    fs.rmSync(kTempDirs.pop(), { recursive: true, force: true });
+    // Windows can hold a folder for a moment after git, run inside it, exits.
+    fs.rmSync(kTempDirs.pop(), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -1664,7 +1666,7 @@ describe("server/routes/browse delete edge cases", () => {
     expect(res.body).toEqual({ ok: false, error: "Path does not exist" });
   });
 
-  it("rejects paths that are neither files nor folders", async () => {
+  itOnUnix("Windows has no named pipe files")("rejects paths that are neither files nor folders", async () => {
     const rootDir = createTestRoot();
     const fifoPath = path.join(rootDir, "pipe.fifo");
     try {

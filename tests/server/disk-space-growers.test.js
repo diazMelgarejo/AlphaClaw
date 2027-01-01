@@ -2,6 +2,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { runCensus, rankGrowers } = require("../../lib/server/disk-space/growers");
+const { toPosixPath } = require("../helpers/posix-paths");
 
 const kMiB = 1024 * 1024;
 const kGb = 1024 ** 3;
@@ -31,7 +32,7 @@ describe("disk-space growers census", () => {
 
   it("sizes the root and directories at depth 1 and 2 without following symlinks", async () => {
     const census = await runCensus({ roots: [root, path.join(root, "missing")] });
-    const byPath = Object.fromEntries(census.dirs.map((entry) => [path.relative(root, entry.path) || ".", entry]));
+    const byPath = Object.fromEntries(census.dirs.map((entry) => [toPosixPath(path.relative(root, entry.path)) || ".", entry]));
     expect(Object.keys(byPath).sort()).toEqual([".", "a", "a/deep", "b"]);
     expect(byPath["a/deep"].depth).toBe(2);
     expect(byPath["a/deep"].bytes).toBeGreaterThanOrEqual(2 * kMiB);
@@ -55,9 +56,11 @@ describe("disk-space growers census", () => {
   });
 
   describe("ranking", () => {
+    // Ranking compares real paths, so the made-up ones use the local separator.
+    const local = (p) => path.normalize(p);
     const census = (atMs, dirs, extra = {}) => ({
       atMs, truncated: false, ...extra,
-      dirs: Object.entries(dirs).map(([p, gb]) => ({ path: p, bytes: gb * kGb, rootDev: p.startsWith("/tmp") ? 9 : 2 })),
+      dirs: Object.entries(dirs).map(([p, gb]) => ({ path: local(p), bytes: gb * kGb, rootDev: p.startsWith("/tmp") ? 9 : 2 })),
     });
     const before = census(0, { "/r": 50, "/r/.openclaw": 40, "/r/.openclaw/agents": 10, "/r/.openclaw/.cache": 5, "/r/.cache": 8, "/tmp": 1 });
     const after = census(7_200_000, {
@@ -68,10 +71,10 @@ describe("disk-space growers census", () => {
       const report = rankGrowers({ latest: after, baseline: before, dev: 2 });
       expect(report).toMatchObject({ basis: "growth", windowMs: 7_200_000, truncated: false });
       expect(report.entries.map((entry) => [entry.path, entry.growthBytes / kGb])).toEqual([
-        ["/r/.openclaw/.cache", 95],
-        ["/r/.cache", 3],
-        ["/r/.openclaw/agents", 2],
-        ["/r/new", 2],
+        [local("/r/.openclaw/.cache"), 95],
+        [local("/r/.cache"), 3],
+        [local("/r/.openclaw/agents"), 2],
+        [local("/r/new"), 2],
       ]);
     });
 
@@ -79,15 +82,15 @@ describe("disk-space growers census", () => {
       const report = rankGrowers({ latest: { ...after, truncated: true }, baseline: before, dev: null });
       expect(report.truncated).toBe(true);
       expect(report.entries).toHaveLength(5);
-      expect(report.entries.map((entry) => entry.path)).toContain("/tmp");
+      expect(report.entries.map((entry) => entry.path)).toContain(local("/tmp"));
     });
 
     it("falls back to the largest directories without an earlier census", () => {
       const report = rankGrowers({ latest: after, baseline: null, dev: 2 });
       expect(report).toMatchObject({ basis: "largest", windowMs: null });
       expect(report.entries.slice(0, 2)).toEqual([
-        { path: "/r/.openclaw", bytes: 138 * kGb },
-        { path: "/r/.openclaw/.cache", bytes: 100 * kGb },
+        { path: local("/r/.openclaw"), bytes: 138 * kGb },
+        { path: local("/r/.openclaw/.cache"), bytes: 100 * kGb },
       ]);
       expect(rankGrowers({ latest: after, baseline: after, dev: 2 }).basis).toBe("largest");
       expect(rankGrowers({ latest: null })).toBeNull();

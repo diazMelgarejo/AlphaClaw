@@ -11,6 +11,7 @@ const {
   sizesWorkerPoolsFromCpuCount,
 } = require("../../lib/server/gateway-memory/worker-pool-cap");
 const { withGatewayTelemetryEnv } = require("../../lib/server/gateway-memory/telemetry-bootstrap");
+const { kIsWindows } = require("../helpers/platforms");
 
 // OpenClaw 2026.10.9's src/infra/worker-pool-sizing.ts as bundled (dist/worker-pool-sizing-9BhYGOMs.mjs).
 const kSizingModule = `import { availableParallelism } from "node:os";
@@ -107,7 +108,8 @@ describe("legacy OpenClaw worker pool sizing cap", () => {
   });
 
   it.each([
-    ["2026.10.9", { cpus: 32, transcriptWorkers: 2, brokerWorkers: 2, computeLimit: 31, computeClass: 4 }],
+    // On Windows the shared preload removes itself in the launcher, so the respawned child is not capped.
+    ...(kIsWindows ? [] : [["2026.10.9", { cpus: 32, transcriptWorkers: 2, brokerWorkers: 2, computeLimit: 31, computeClass: 4 }]]),
     ["2026.10.10", { cpus: 32, transcriptWorkers: 8, brokerWorkers: 4, computeLimit: 31, computeClass: 4 }],
   ])("sizes the pools of a respawned %s gateway on a 32-CPU host like openclaw#169110", async (version, expected) => {
     const pkg = path.join(temporary, "openclaw");

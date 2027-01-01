@@ -16,6 +16,7 @@ const { stripTelemetryNodeOptions } = require("../../lib/server/gateway-memory/t
 const { buildDeterministicCards } = require("../../lib/server/doctor/deterministic-checks");
 const { analyzeBootstrapContext } = require("../../lib/server/doctor/bootstrap-context");
 const { kCurrentContextProfile } = require("../../lib/server/doctor/context-profiles");
+const { itOnUnix } = require("../helpers/platforms");
 
 describe("server/node-options-signal-flags", () => {
   it("strips --heapsnapshot-signal on SIGUSR2 and SIGUSR1 in both spellings and keeps everything else", () => {
@@ -50,7 +51,7 @@ describe("server/node-options-signal-flags", () => {
     expect(findSignalCollisions("--max-old-space-size=4096 --enable-source-maps")).toEqual([]);
   });
 
-  it("the stripped NODE_OPTIONS leaves a real Node process with no SIGUSR2 listener", () => {
+  itOnUnix("Node on Windows has no SIGUSR2")("the stripped NODE_OPTIONS leaves a real Node process with no SIGUSR2 listener", () => {
     const run = (nodeOptions) => String(execFileSync(process.execPath, ["-e", "process.stdout.write(String(process.listenerCount('SIGUSR2')))"], {
       env: { PATH: process.env.PATH, NODE_OPTIONS: nodeOptions },
     }));

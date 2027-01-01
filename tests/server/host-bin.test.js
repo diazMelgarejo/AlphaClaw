@@ -19,17 +19,18 @@ describe("lib/cli/host-bin", () => {
 
   it("resolves /usr/local/bin for root and <root>/bin otherwise", () => {
     expect(resolveHostBinDir({ rootDir: "/srv/claw", isRoot: true })).toBe(kSystemBinDir);
-    expect(resolveHostBinDir({ rootDir: "/srv/claw", isRoot: false })).toBe("/srv/claw/bin");
+    expect(resolveHostBinDir({ rootDir: "/srv/claw", isRoot: false })).toBe(path.join("/srv/claw", "bin"));
   });
 
   it("puts the directory first on PATH exactly once", () => {
-    expect(prependPathDir("/srv/claw/bin", "/usr/bin:/srv/claw/bin:/bin")).toBe("/srv/claw/bin:/usr/bin:/bin");
+    const list = (...dirs) => dirs.join(path.delimiter);
+    expect(prependPathDir("/srv/claw/bin", list("/usr/bin", "/srv/claw/bin", "/bin"))).toBe(list("/srv/claw/bin", "/usr/bin", "/bin"));
     expect(prependPathDir("/srv/claw/bin", "")).toBe("/srv/claw/bin");
   });
 
   it("derives the default git shim path from the bin directory; the override wins", () => {
-    expect(resolveGitShimPath({ env: {} })).toBe("/usr/local/bin/git");
-    expect(resolveGitShimPath({ env: {}, binDir: "/srv/claw/bin" })).toBe("/srv/claw/bin/git");
+    expect(resolveGitShimPath({ env: {} })).toBe(path.join("/usr/local/bin", "git"));
+    expect(resolveGitShimPath({ env: {}, binDir: "/srv/claw/bin" })).toBe(path.join("/srv/claw/bin", "git"));
     expect(resolveGitShimPath({ env: { ALPHACLAW_GIT_SHIM_PATH: "/x/git" }, binDir: "/srv/claw/bin" })).toBe("/x/git");
   });
 

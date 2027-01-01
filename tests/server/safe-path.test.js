@@ -55,8 +55,9 @@ describe("utils/safe-path", () => {
   });
 
   it("isPathInsideRoot treats the root itself as inside", () => {
-    expect(isPathInsideRoot("/a/b", "/a/b")).toBe(true);
-    expect(isPathInsideRoot("/a/b/c", "/a/b")).toBe(true);
-    expect(isPathInsideRoot("/a/bc", "/a/b")).toBe(false);
+    const root = path.join("/a", "b");
+    expect(isPathInsideRoot(root, root)).toBe(true);
+    expect(isPathInsideRoot(path.join(root, "c"), root)).toBe(true);
+    expect(isPathInsideRoot(path.join("/a", "bc"), root)).toBe(false);
   });
 });

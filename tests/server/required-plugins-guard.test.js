@@ -7,6 +7,7 @@ const os = require("os");
 const path = require("path");
 const { parseRequiredPlugins } = require("../../lib/server/required-plugins");
 const { createRequiredPluginsGuard, buildRequiredPluginsCards } = require("../../lib/server/required-plugins-guard");
+const { kIsWindows, expectMode } = require("../helpers/platforms");
 
 const roots = [];
 const tmp = () => {
@@ -26,6 +27,12 @@ const kWithout = "http server listening (1 plugin: telegram; 1.2s)";
 
 // A guard with a hand-driven clock and timer, a config that can be edited, and
 // recorders for every side effect.
+// Windows reports every file as open to all, so the guard would never trust a
+// saved hold there. The restart tests read it as the owner-only file it is.
+const kPrivateFs = !kIsWindows
+  ? fs
+  : { ...fs, lstatSync: (target) => Object.assign(fs.lstatSync(target), { mode: 0o100600 }) };
+
 const setup = ({ raw = "guard-a", cfg = {}, holdFilePath, probe, pluginsList, serving = true, ...rest } = {}) => {
   const world = {
     nowMs: Date.parse("2026-11-29T12:00:00Z"),
@@ -461,8 +468,8 @@ describe("the saved hold", () => {
     const first = setup({ holdFilePath });
     first.guard.onListening({ generation: 1, line: kWithout });
     await flush();
-    expect((fs.statSync(holdFilePath).mode & 0o777).toString(8)).toBe("600");
-    const second = setup({ holdFilePath });
+    expectMode(holdFilePath, 0o600);
+    const second = setup({ holdFilePath, fsImpl: kPrivateFs });
     second.guard.start();
     expect(second.guard.isHeld()).toBe(true);
     expect(second.guard.launchGate()).toMatchObject({ code: "required_plugins_hold", ids: ["guard-a"] });

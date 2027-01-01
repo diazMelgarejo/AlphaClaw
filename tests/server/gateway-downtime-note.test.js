@@ -1,3 +1,4 @@
+const { kIsWindows } = require("../helpers/platforms");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -58,8 +59,9 @@ const bootServing = async (ctx) => {
   ctx.insertEvent.mockClear();
 };
 
+// On Windows the shell is the one that comes with Git, found on PATH.
 const decodeShellWords = (cmd) =>
-  execFileSync("/bin/sh", ["-c", `printf '%s\\n' ${cmd}`], { encoding: "utf8" }).split("\n").slice(0, -1);
+  execFileSync(kIsWindows ? "sh" : "/bin/sh", ["-c", `printf '%s\\n' ${cmd}`], { encoding: "utf8" }).split("\n").slice(0, -1);
 
 describe("server/gateway-downtime-note", () => {
   let logs;

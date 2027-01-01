@@ -11,6 +11,7 @@ const { registerSlackConnectRoutes } = require("../../lib/server/routes/slack-co
 const { createTerminalErrorHandler } = require("../../lib/server/terminal-error-handler");
 const { isAgentProtectedEnvKey } = require("../../lib/server/utils/env-keys");
 const { blankDeniedGatewayEnvKeys } = require("../../lib/server/gateway-env-policy");
+const { expectMode } = require("../helpers/platforms");
 
 const kOrigin = "https://box.example.com";
 // Built at runtime so no token-shaped literal sits in the source.
@@ -144,7 +145,7 @@ describe("Connect Slack (read-only OAuth v2 user token)", () => {
     expect(seen).not.toContain(kCanary);
     expect(seen).not.toContain(kClientSecret);
     expect(fs.readFileSync(h.installsStore.path, "utf8")).not.toContain("cnry7Q2x");
-    expect(fs.statSync(h.installsStore.path).mode & 0o777).toBe(0o600);
+    expectMode(h.installsStore.path, 0o600);
   });
 
   it("uses a state once only", async () => {

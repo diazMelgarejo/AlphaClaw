@@ -7,6 +7,7 @@ const {
   refreshDetectedGogAccounts,
   resetDetectedGogAccountsForTests,
 } = require("../../lib/server/gog-accounts");
+const { toPosixPath } = require("../helpers/posix-paths");
 
 describe("server/onboarding/workspace Google accounts section", () => {
   const kToolsTemplatePath = path.join(kSetupDir, "core-prompts", "TOOLS.md");
@@ -35,10 +36,11 @@ describe("server/onboarding/workspace Google accounts section", () => {
       readFileSync: vi.fn((target) => {
         if (target === kToolsTemplatePath) return "TOOLS TEMPLATE";
         if (target === kAgentsSourcePath) return "AGENTS TEMPLATE";
-        if (target === kGoogleStatePath && googleState) return googleState;
+        // The product joins this one with "/".
+        if (toPosixPath(target) === toPosixPath(kGoogleStatePath) && googleState) return googleState;
         throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
       }),
-      existsSync: vi.fn((target) => target === kGoogleStatePath && Boolean(googleState)),
+      existsSync: vi.fn((target) => toPosixPath(target) === toPosixPath(kGoogleStatePath) && Boolean(googleState)),
       writeFileSync: vi.fn(),
       mkdirSync: vi.fn(),
       copyFileSync: vi.fn(),

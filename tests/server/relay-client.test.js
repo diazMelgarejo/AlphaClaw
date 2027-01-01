@@ -4,6 +4,7 @@ const fs = require("fs");
 const http = require("http");
 const os = require("os");
 const path = require("path");
+const { expectMode } = require("../helpers/platforms");
 
 const kScriptPath = path.resolve(__dirname, "../../scripts/relay-client.mjs");
 const kJwtBearerGrant = "urn:ietf:params:oauth:grant-type:jwt-bearer";
@@ -166,7 +167,6 @@ describe("scripts/relay-client.mjs", () => {
 
   const bind = () => client("bind", ["--thread-id", "thread-a", "--webhook-url", "https://wake.example/a"]);
   const stored = () => JSON.parse(fs.readFileSync(capabilityFile, "utf8"));
-  const mode = (file) => fs.statSync(file).mode & 0o777;
   const lastCall = () => box.calls[box.calls.length - 1];
 
   beforeEach(async () => {
@@ -194,9 +194,9 @@ describe("scripts/relay-client.mjs", () => {
       thread_id: "thread-a",
       webhook_url: "https://wake.example/a",
     });
-    expect(mode(capabilityFile)).toBe(0o600);
-    expect(mode(path.dirname(capabilityFile))).toBe(0o700);
-    expect(mode(capabilityFile + ".token.json")).toBe(0o600);
+    expectMode(capabilityFile, 0o600);
+    expectMode(path.dirname(capabilityFile), 0o700);
+    expectMode(capabilityFile + ".token.json", 0o600);
     expect(result.json.capability).toBe("[stored]");
     expect(result.stdout).not.toContain(binding.capability);
     expect(box.calls[0]).toMatchObject({ name: "relay_bind", arguments: { thread_id: "thread-a", webhook_url: "https://wake.example/a" } });
@@ -265,7 +265,7 @@ describe("scripts/relay-client.mjs", () => {
     const moved = await client("renew", ["--webhook-url", "https://wake.example/b"]);
     expect(moved.code).toBe(0);
     expect(stored()).toEqual({ ...before, webhook_url: "https://wake.example/b" });
-    expect(mode(capabilityFile)).toBe(0o600);
+    expectMode(capabilityFile, 0o600);
   });
 
   it("reuses the cached access token until the JWT's jti changes", async () => {
@@ -333,7 +333,7 @@ describe("scripts/relay-client.mjs", () => {
     expect(handoff.code).toBe(0);
     const code = [...box.handoffCodes][0];
     expect(fs.readFileSync(codeFile, "utf8").trim()).toBe(code);
-    expect(mode(codeFile)).toBe(0o600);
+    expectMode(codeFile, 0o600);
     expect(handoff.json.handoff_code).toBe("[stored]");
     expect(handoff.stdout + handoff.stderr).not.toContain(code);
     expect(lastCall().arguments).toEqual({ as: agent, capability: oldCapability, successor_thread: "thread-b" });
@@ -346,7 +346,7 @@ describe("scripts/relay-client.mjs", () => {
     expect(successor).toMatchObject({ box: box.url, agent, thread_id: "thread-b", webhook_url: "https://wake.example/b" });
     expect(successor.capability).not.toBe(oldCapability);
     expect(box.capabilities.has(successor.capability)).toBe(true);
-    expect(mode(successorFile)).toBe(0o600);
+    expectMode(successorFile, 0o600);
     expect(fs.existsSync(codeFile)).toBe(false);
   });
 

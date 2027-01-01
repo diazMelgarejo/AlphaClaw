@@ -7,6 +7,7 @@ const { createRepairOperation } = require("../../lib/server/repair-operation");
 const { createDoctorGuard } = require("../../lib/server/doctor-guard");
 const { createGatewayLifecycleLock } = require("../../lib/server/gateway-lifecycle-lock");
 const { processGroupHasWriters } = require("../../lib/server/process-group");
+const { itOnUnix } = require("../helpers/platforms");
 
 describe("repair writer cancellation boundaries", () => {
   let dir;
@@ -79,7 +80,7 @@ describe("repair writer cancellation boundaries", () => {
     }
   });
 
-  it("a post-spawn error retains escalation and ownership through a surviving grandchild and the real restore guard", async () => {
+  itOnUnix("needs POSIX process groups")("a post-spawn error retains escalation and ownership through a surviving grandchild and the real restore guard", async () => {
     const ready = path.join(dir, "error-ready");
     const writes = path.join(dir, "error-writes");
     const lastGood = path.join(dir, "openclaw.json.last-good");

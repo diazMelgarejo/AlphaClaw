@@ -1095,6 +1095,9 @@ describe("server/doctor/model-drift service integration", () => {
         ),
       ).toBe(false);
     } finally {
+      // Windows cannot delete a folder while the database in it is open.
+      currentDoctorDb?.closeDoctorDb?.();
+      currentDoctorDb = null;
       fs.rmSync(workspaceRoot, { recursive: true, force: true });
       fs.rmSync(dbRoot, { recursive: true, force: true });
     }
@@ -1177,6 +1180,9 @@ describe("server/doctor/model-drift catalog fallback", () => {
         expect(missCard.summary).toContain("bundled catalog snapshot");
       }
     } finally {
+      // Windows cannot delete a folder while the database in it is open.
+      currentDoctorDb?.closeDoctorDb?.();
+      currentDoctorDb = null;
       fs.rmSync(workspaceRoot, { recursive: true, force: true });
       fs.rmSync(dbRoot, { recursive: true, force: true });
     }
