@@ -3422,7 +3422,8 @@ describe("server/gateway restart behavior", () => {
       deps.execFile = vi.fn(() => ({ pid: 777 }));
 
       const error = await gateway
-        .runGatewayPrelaunchHook({ ...deps, timeoutMs: 20, graceMs: 30, killProcess })
+        // The pid is made up: a real group may have that number.
+        .runGatewayPrelaunchHook({ ...deps, timeoutMs: 20, graceMs: 30, killProcess, processGroupAlive: () => false })
         .then(
           () => {
             throw new Error("expected the hook to fail");
