@@ -107,6 +107,23 @@ describe("cli/git runtime helpers", () => {
     expect(resolvedPath).toBe(path.resolve("/bin/git"));
   });
 
+  it.each([
+    ["linux", "which -a git", "/opt/git/bin/git\n"],
+    ["darwin", "which -a git", "/opt/git/bin/git\n"],
+    ["win32", "where git", "/opt/git/bin/git\r\n"],
+  ])("asks %s for git with a command it has", (platform, command, output) => {
+    const execSyncImpl = vi.fn(() => output);
+    const found = path.resolve("/opt/git/bin/git");
+    const fsModule = {
+      constants: { X_OK: 1 },
+      accessSync: (target) => {
+        if (target !== found) throw new Error("not executable");
+      },
+    };
+    expect(resolveRealGitPath({ execSyncImpl, fsModule, platform })).toBe(found);
+    expect(execSyncImpl.mock.calls[0][0]).toBe(command);
+  });
+
   it("prefers the explicit hinted path when it is executable", () => {
     const resolvedPath = resolveRealGitPath({
       shimPath: "/usr/local/bin/git",
