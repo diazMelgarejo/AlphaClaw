@@ -57,6 +57,8 @@ const procTree = (specs) => {
 // tests never expose cgroup CPU counters and so never touch the snapshot.
 
 const kCgroupPrefix = "/sys/fs/cgroup";
+// The planted /proc and /sys describe Linux, whatever machine runs the test.
+const kLinux = { platform: "linux" };
 
 const createFileSystem = (files = {}) => {
   const realReadFileSync = fs.readFileSync;
@@ -105,7 +107,7 @@ describe("server/system-resources", () => {
     let fakeNow = 1_000_000;
     vi.spyOn(Date, "now").mockImplementation(() => fakeNow);
 
-    const first = getSystemResources({ gatewayPid: 4242 });
+    const first = getSystemResources({ gatewayPid: 4242, ...kLinux });
     expect(first.memory).toEqual({
       usedBytes: 1073741824,
       totalBytes: 2147483648,
@@ -125,7 +127,7 @@ describe("server/system-resources", () => {
     // 1s later the cgroup counter advanced by 1s of CPU: 100% raw / 2 cores.
     fakeNow += 1000;
     files["/sys/fs/cgroup/cpu.stat"] = "usage_usec 2000000\nuser_usec 1600000\n";
-    const second = getSystemResources({ gatewayPid: 4242 });
+    const second = getSystemResources({ gatewayPid: 4242, ...kLinux });
     expect(second.cpu.percent).toBe(50);
   });
 
@@ -150,7 +152,7 @@ describe("server/system-resources", () => {
     });
     mockPsOutput("1024  2.5\n");
 
-    const first = getSystemResources({ gatewayPid: 987 });
+    const first = getSystemResources({ gatewayPid: 987, ...kLinux });
     expect(first.memory).toEqual({
       usedBytes: 500000000,
       totalBytes: 1_000_000_000,
@@ -178,7 +180,7 @@ describe("server/system-resources", () => {
     );
 
     // Zero elapsed time between snapshots leaves the percent unknown.
-    const second = getSystemResources({ gatewayPid: 987 });
+    const second = getSystemResources({ gatewayPid: 987, ...kLinux });
     expect(second.cpu.percent).toBeNull();
   });
 
@@ -197,7 +199,7 @@ describe("server/system-resources", () => {
       throw new Error("statfs unavailable");
     });
 
-    const resources = getSystemResources({ gatewayPid: 55 });
+    const resources = getSystemResources({ gatewayPid: 55, ...kLinux });
 
     // cpuset "0-3,7" counts 5 cores; malformed parts are ignored.
     expect(resources.cpu.cores).toBe(5);
@@ -229,7 +231,7 @@ describe("server/system-resources", () => {
     });
     mockPsFailure();
 
-    const resources = getSystemResources({ gatewayPid: 12345 });
+    const resources = getSystemResources({ gatewayPid: 12345, ...kLinux });
 
     expect(resources.processes.gateway).toEqual({ rssBytes: null, pid: 12345 });
     expect(resources.cpu.percent).toBe(0);
@@ -246,7 +248,7 @@ describe("server/system-resources", () => {
     });
     const execSpy = execFileMock;
 
-    const resources = getSystemResources();
+    const resources = getSystemResources(kLinux);
 
     expect(resources.processes.gateway).toEqual({ rssBytes: null, pid: null });
     expect(execSpy).not.toHaveBeenCalled();
@@ -268,7 +270,7 @@ describe("server/system-resources", () => {
       bfree: 25,
     });
 
-    const resources = getSystemResources();
+    const resources = getSystemResources(kLinux);
 
     // NaN memory.current invalidates the cgroup sample entirely.
     expect(resources.memory.totalBytes).toBe(6_000_000_000);
@@ -292,7 +294,7 @@ describe("server/system-resources", () => {
       bfree: 5,
     });
 
-    const resources = getSystemResources();
+    const resources = getSystemResources(kLinux);
 
     expect(resources.memory).toEqual({
       usedBytes: 250,
@@ -316,7 +318,7 @@ describe("server/system-resources", () => {
       bfree: 5,
     });
 
-    const resources = getSystemResources();
+    const resources = getSystemResources(kLinux);
 
     // The resources payload carries the fixed-window telemetry (values are
     // null until the first 5s sampling window completes) — assert shape,
@@ -368,7 +370,7 @@ describe("server/system-resources", () => {
     });
     mockPsOutput("   ");
 
-    const resources = getSystemResources({ gatewayPid: 777 });
+    const resources = getSystemResources({ gatewayPid: 777, ...kLinux });
 
     expect(resources.processes.gateway).toEqual({ rssBytes: null, pid: 777 });
   });
@@ -385,7 +387,7 @@ describe("server/system-resources", () => {
         }),
       );
       spyProcDir([100, 200, 300, 999]);
-      const usage = getProcessTreeUsage(100);
+      const usage = getProcessTreeUsage(100, kLinux);
       // 50 + 300 + 20 = 370MB; the unrelated 800MB sibling is excluded.
       expect(usage.rssBytes).toBe(370 * 1024 * 1024);
     });
@@ -393,7 +395,7 @@ describe("server/system-resources", () => {
     it("returns the single-pid RSS when the process has no children", () => {
       createFileSystem(procTree({ 42: { ppid: 1, rssMb: 128 } }));
       spyProcDir([42]);
-      expect(getProcessTreeUsage(42).rssBytes).toBe(128 * 1024 * 1024);
+      expect(getProcessTreeUsage(42, kLinux).rssBytes).toBe(128 * 1024 * 1024);
     });
 
     it("skips a child whose status is unreadable but still counts the rest", () => {
@@ -406,7 +408,7 @@ describe("server/system-resources", () => {
       spyProcDir([100, 200, 300]);
       // 40 + 60 = 100MB; pid 200 (ENOENT-ish) contributes nothing and does
       // not abort the walk — but 300's PPid=100 keeps it in the tree.
-      expect(getProcessTreeUsage(100).rssBytes).toBe(100 * 1024 * 1024);
+      expect(getProcessTreeUsage(100, kLinux).rssBytes).toBe(100 * 1024 * 1024);
     });
 
     it("walks through a pid with no VmRSS line and leaves out a pid with no PPid line", () => {
@@ -419,7 +421,7 @@ describe("server/system-resources", () => {
       files["/proc/400/status"] = "Name:\torphan\nVmRSS:\t512000 kB\n";
       createFileSystem(files);
       spyProcDir([100, 200, 300, 400]);
-      expect(getProcessTreeUsage(100).rssBytes).toBe(100 * 1024 * 1024);
+      expect(getProcessTreeUsage(100, kLinux).rssBytes).toBe(100 * 1024 * 1024);
     });
 
     it("does not loop forever on a cyclic PPid graph", () => {
@@ -431,19 +433,19 @@ describe("server/system-resources", () => {
         }),
       );
       spyProcDir([100, 200]);
-      const usage = getProcessTreeUsage(100);
+      const usage = getProcessTreeUsage(100, kLinux);
       // seen-set guard: each pid counted at most once (100 self + 200 child).
       expect(usage.rssBytes).toBe(30 * 1024 * 1024);
     });
 
     it("returns null for a falsy pid and when /proc is unenumerable it falls back to single-pid", () => {
-      expect(getProcessTreeUsage(0)).toBeNull();
+      expect(getProcessTreeUsage(0, kLinux)).toBeNull();
       createFileSystem(procTree({ 42: { ppid: 1, rssMb: 64 } }));
       vi.spyOn(fs, "readdirSync").mockImplementation(() => {
         throw Object.assign(new Error("no /proc"), { code: "ENOENT" });
       });
       // No /proc listing → single-pid best effort (the target's own status).
-      expect(getProcessTreeUsage(42).rssBytes).toBe(64 * 1024 * 1024);
+      expect(getProcessTreeUsage(42, kLinux).rssBytes).toBe(64 * 1024 * 1024);
     });
 
     it("memoizes same-pid reads inside the TTL; a different pid busts the memo", () => {
@@ -457,18 +459,18 @@ describe("server/system-resources", () => {
         }),
       );
       spyProcDir([100, 200, 300]);
-      expect(getProcessTreeUsage(100).rssBytes).toBe(80 * 1024 * 1024);
+      expect(getProcessTreeUsage(100, kLinux).rssBytes).toBe(80 * 1024 * 1024);
       const walksAfterFirst = fs.readdirSync.mock.calls.filter(
         ([dir]) => String(dir) === "/proc",
       ).length;
       // Same pid, same tick window: served from the memo, no second walk.
-      expect(getProcessTreeUsage(100).rssBytes).toBe(80 * 1024 * 1024);
+      expect(getProcessTreeUsage(100, kLinux).rssBytes).toBe(80 * 1024 * 1024);
       expect(
         fs.readdirSync.mock.calls.filter(([dir]) => String(dir) === "/proc")
           .length,
       ).toBe(walksAfterFirst);
       // A different pid is a different tree: the memo must not serve it.
-      expect(getProcessTreeUsage(300).rssBytes).toBe(10 * 1024 * 1024);
+      expect(getProcessTreeUsage(300, kLinux).rssBytes).toBe(10 * 1024 * 1024);
     });
   });
 });

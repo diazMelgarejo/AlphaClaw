@@ -2462,6 +2462,10 @@ describe("server/gateway restart behavior", () => {
       child.on.mock.calls.find((c) => c[0] === "close")[1](code, null);
     };
     let quiet = [];
+    // The fake /proc describes Linux, so these run as Linux on any machine.
+    const realPlatform = Object.getOwnPropertyDescriptor(process, "platform");
+    beforeAll(() => Object.defineProperty(process, "platform", { ...realPlatform, value: "linux" }));
+    afterAll(() => Object.defineProperty(process, "platform", realPlatform));
     beforeEach(() => {
       quiet = [
         vi.spyOn(console, "log").mockImplementation(() => {}),

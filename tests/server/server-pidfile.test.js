@@ -201,9 +201,12 @@ describe("server/server-pidfile", () => {
       // Format 2 (#76): the claim also names the container it was written in.
       expect(record.format).toBe(2);
       expect(record.legacyClaim).toBeUndefined();
-      if (hasProc) {
-        expect(record.startTicks).toBe(readProcStartTicks(process.pid, fs));
-        expect(record.containerStartTicks).toBe(readProcStartTicks(1, fs));
+      if (hasProc || process.platform === "darwin") {
+        // safe-file's reader is /proc only; macOS reads ps through the shared one.
+        const startOf = hasProc ? (pid) => readProcStartTicks(pid, fs)
+          : require("../../lib/server/openclaw-lock-contention").readProcStartTicks;
+        expect(record.startTicks).toBe(startOf(process.pid));
+        expect(record.containerStartTicks).toBe(startOf(1));
       } else {
         expect(record.startTicks).toBeNull();
         expect(record.containerStartTicks).toBeNull();

@@ -1391,7 +1391,12 @@ describe("owner notices and a gateway OpenClaw renamed with process.title", () =
     const onlyOurs = Object.assign(Object.create(fs), {
       readdirSync: (dir, ...rest) => (dir === "/proc" ? ours.map(String) : fs.readdirSync(dir, ...rest)),
     });
-    const running = (packageDir) => override.isGatewayRunningFrom({ packageDir, fsModule: onlyOurs });
+    // macOS reads ps instead of /proc: narrow its table to the same processes.
+    const onlyOursPs = (file, args) =>
+      require("child_process").execFileSync(file, args, { encoding: "utf8", env: { LC_ALL: "C", TZ: "UTC0" } })
+        .split("\n").filter((row) => ours.includes(Number.parseInt(row, 10))).join("\n");
+    const view = process.platform === "darwin" ? { runner: onlyOursPs } : { fsModule: onlyOurs };
+    const running = (packageDir) => override.isGatewayRunningFrom({ packageDir, ...view });
     const foreign = await start(["-e", script, "plain", path.join(other, "openclaw.mjs"), "gateway", "run"]);
     const lookalike = await start(["-e", script, "plain", "openclaw-gateway"]);
     ours.push(foreign.pid, lookalike.pid);
@@ -1417,7 +1422,7 @@ describe("owner notices and a gateway OpenClaw renamed with process.title", () =
       const titled = await start(["-e", script, "title", path.join(install.stock, "openclaw.mjs"), "gateway", "run"]);
       ours.push(titled.pid);
       try {
-        expect(fs.readFileSync(`/proc/${titled.pid}/cmdline`, "utf8")).not.toContain(install.stock);
+        if (process.platform === "linux") expect(fs.readFileSync(`/proc/${titled.pid}/cmdline`, "utf8")).not.toContain(install.stock);
         expect(running(install.stock)).toBe(true);
       } finally {
         titled.kill("SIGKILL");
@@ -1426,6 +1431,19 @@ describe("owner notices and a gateway OpenClaw renamed with process.title", () =
       foreign.kill("SIGKILL");
       lookalike.kill("SIGKILL");
     }
+  });
+
+  it("macOS: reads the ps table, keeps install paths with spaces and counts an unreadable table as running", () => {
+    const dir = "/Users/fixture/Library/Application Support/app/node_modules/openclaw";
+    const row = (command, stat = "S") => `  501     1   501   501   2048 ${stat}    Fri Jan  1 10:00:00 2027 ${command}`;
+    const running = (...rows) => override.isGatewayRunningFrom({ packageDir: dir, platform: "darwin", runner: () => `${rows.join("\n")}\n` });
+    expect(running(row(`/opt/homebrew/bin/node ${dir}/openclaw.mjs gateway run`))).toBe(true);
+    expect(running(row(`node ${path.join(path.dirname(dir), ".bin", "openclaw")} gateway --port 18789`))).toBe(true);
+    expect(running(row("openclaw-gateway"))).toBe(true);
+    expect(running(row(`node ${dir}/openclaw.mjs gateway status`))).toBe(false);
+    expect(running(row("node /srv/other/node_modules/openclaw/openclaw.mjs gateway run"))).toBe(false);
+    expect(running(row(`node ${dir}/openclaw.mjs gateway run`, "Z"))).toBe(false);
+    expect(override.isGatewayRunningFrom({ packageDir: dir, platform: "darwin", runner: () => { throw new Error("ps"); } })).toBe(true);
   });
 
   it("a refusal whose stock restore fails still records the refusal", () => {
@@ -1474,7 +1492,7 @@ describe("a launch after something edited the applied files (GST-3061)", () => {
   // gateway.js reads its state dir from ALPHACLAW_ROOT_DIR at load, so each
   // launch runs in its own node process rooted at the install's root dir.
   // That process and the re-apply it spawns see only the gateways this file
-  // started in /proc: a bare "openclaw-gateway" title anywhere on the machine
+  // started, in /proc and in the macOS ps table: a bare "openclaw-gateway" title anywhere on the machine
   // (another test file's fake gateway under a parallel run) counts as a
   // gateway running from every install.
   const ourGatewayPids = new Set();
@@ -1485,6 +1503,8 @@ describe("a launch after something edited the applied files (GST-3061)", () => {
       [
         `const fs = require("fs"); const readdirSync = fs.readdirSync; const visible = new Set(${JSON.stringify([...ourGatewayPids])});`,
         'fs.readdirSync = (dir, ...rest) => (dir === "/proc" ? readdirSync(dir, ...rest).filter((name) => visible.has(name)) : readdirSync(dir, ...rest));',
+        'const cp = require("child_process"); const execFileSync = cp.execFileSync;',
+        'cp.execFileSync = (file, ...rest) => { const out = execFileSync(file, ...rest); return file === "/bin/ps" ? out.split("\\n").filter((row) => Number.parseInt(row, 10) === 1 || visible.has(String(Number.parseInt(row, 10)))).join("\\n") : out; };',
       ].join("\n"),
     );
     return `--require ${JSON.stringify(file)}`;

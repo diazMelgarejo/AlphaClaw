@@ -62,7 +62,7 @@ const createCollector = (spec, options = {}) => {
   const fixture = createFs(spec);
   const pssSampler = { read: vi.fn(() => ({ status: "collecting" })), reset: vi.fn() };
   const collector = createGatewayProcessCollector({
-    fsModule: fixture.fsModule, monotonicNowFn: () => 0, pssSampler, ...options,
+    fsModule: fixture.fsModule, platform: "linux", monotonicNowFn: () => 0, pssSampler, ...options,
   });
   return { ...fixture, pssSampler, ...collector };
 };
@@ -191,7 +191,7 @@ describe("gateway process snapshot", () => {
 const createPss = (options = {}) => {
   const fixture = createFs({ 100: {}, 200: { parentPid: 100 } });
   let now = 10000;
-  const sampler = createProcessPssSampler({ fsModule: fixture.fsModule,
+  const sampler = createProcessPssSampler({ fsModule: fixture.fsModule, platform: "linux",
     nowFn: () => now, monotonicNowFn: () => 0, ...options });
   const members = [
     { pid: 100, parentPid: 1, startTicks: "100", role: "launcher" },
@@ -208,8 +208,8 @@ describe("bounded process PSS sampling", () => {
     // calls getSystemResources({}), which reads with no root or worker.
     const fixture = createFs({ 100: {}, 200: { parentPid: 100 } });
     let now = 10000;
-    const collector = createGatewayProcessCollector({ fsModule: fixture.fsModule, monotonicNowFn: () => 0,
-      pssSampler: createProcessPssSampler({ fsModule: fixture.fsModule, nowFn: () => now, monotonicNowFn: () => 0 }) });
+    const collector = createGatewayProcessCollector({ fsModule: fixture.fsModule, platform: "linux", monotonicNowFn: () => 0,
+      pssSampler: createProcessPssSampler({ fsModule: fixture.fsModule, platform: "linux", nowFn: () => now, monotonicNowFn: () => 0 }) });
     const tick = () => collector.getSnapshot({ rootPid: 100, workerPid: 200, rootSource: "serving_root", nowMs: now }).pss;
     expect(tick().status).toBe("collecting");
     await new Promise((resolve) => setImmediate(resolve));
