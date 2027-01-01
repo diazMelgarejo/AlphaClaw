@@ -1,134 +1,82 @@
-<p align="center">
-  <img width="771" height="339" alt="image" src="https://github.com/user-attachments/assets/b96b45ab-52f2-4010-bfbe-c640e66b0f36" />
-</p>
-<h1 align="center">AlphaClaw</h1>
-<p align="center">
-  <strong>The ultimate OpenClaw harness. Deploy in minutes. Stay running for months.</strong><br>
-  <strong>Observability. Reliability. Agent discipline. Zero SSH rescue missions.</strong>
-</p>
+# AlphaClaw
 
-<p align="center">
-  <a href="https://github.com/chrysb/alphaclaw/actions/workflows/ci.yml"><img src="https://github.com/chrysb/alphaclaw/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://www.npmjs.com/package/@chrysb/alphaclaw"><img src="https://img.shields.io/npm/v/@chrysb/alphaclaw" alt="npm version" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
-</p>
+[![CI](https://github.com/diazMelgarejo/AlphaClaw/actions/workflows/ci.yml/badge.svg)](https://github.com/diazMelgarejo/AlphaClaw/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-<p align="center">AlphaClaw wraps <a href="https://github.com/openclaw/openclaw">OpenClaw</a> with a convenient setup wizard, self-healing watchdog, Git-backed rollback, and full browser-based observability. Ships with anti-drift prompt hardening to keep your agent disciplined, and simplifies integrations (e.g. Google Workspace, Google Pub/Sub, Telegram Topics, Slack, Discord) so you can manage multiple agents from one UI instead of config files.</p>
+AlphaClaw wraps [OpenClaw](https://github.com/openclaw/openclaw) with a browser Setup UI, self-healing gateway watchdog, and Git-backed state sync for Linux, macOS and Docker hosts. Run one or more OpenClaw agents from a web dashboard with automatic crash and memory-leak recovery instead of editing config files or rescuing boxes over SSH.
 
-<p align="center"><em>First deploy to first message in under five minutes.</em></p>
+This repository (`diazMelgarejo/AlphaClaw`) adds a macOS port to [garrytan/alphaclaw](https://github.com/garrytan/alphaclaw), which is a maintained fork of [chrysb/alphaclaw](https://github.com/chrysb/alphaclaw). It pins **OpenClaw 2026.12.21**.
 
-<p align="center">
-  <a href="https://render.com/templates/alphaclaw"><img height="40" src="https://render.com/images/deploy-to-render-button.svg" alt="Deploy to Render" /></a>
-  <a href="https://railway.com/deploy/openclaw-fast-start?referralCode=jcFhp_&utm_medium=integration&utm_source=template&utm_campaign=generic"><img height="40" src="https://railway.com/button.svg" alt="Deploy on Railway" /></a>
-  <a href="https://updates.alphaclaw.md/desktop/prod/alphaclaw-mac-latest.dmg"><img height="40" src="https://img.shields.io/badge/Download%20for%20macOS-000000?style=for-the-badge&logo=apple&logoColor=white" alt="Download for macOS" /></a>
-</p>
+> **macOS:** the Git sync runs in the server, and while its schedule is hourly also through a LaunchAgent, instead of `/etc/cron.d`; `gog` goes to `~/.local/bin`, and the Git shim to `<root>/bin`. The server does not run on Windows: use WSL or Docker there.
 
-<p align="center"><strong>Render sponsors AlphaClaw.</strong> Redeem $50 in Render credits with code <code>RENDER-ALPHACLAW</code>.</p>
+## Quickstart
 
-> **Platform:** AlphaClaw supports Docker/Linux deployments and local macOS development. Linux installs the hourly git sync via `/etc/cron.d`; macOS runs the sync schedule from AlphaClaw's managed in-process scheduler.
+**Prerequisites:** Linux, macOS or Docker, Node.js `>=24.24.0 <25 || >=26.12.1` (Node 22 and 25 are unsupported), Git, and optionally `lsof` (a `/proc` shim handles missing `lsof` on Linux).
 
-## Features
+**Environment variables:**
+- `SETUP_PASSWORD` (required): sets the Setup UI login password. `alphaclaw start` exits with status `1` if it is missing or empty.
+- `PORT` (optional, default `3000`): HTTP listen port for the Setup UI and API proxy.
+- `ALPHACLAW_BIND_HOST` (optional): listen address. The default is `127.0.0.1`, and `0.0.0.0` inside a container (`/.dockerenv`, Railway, Render or Fly). Other addresses open the Setup UI to the network, so limit access with a firewall or a proxy.
+- `ALPHACLAW_ROOT_DIR` (optional, default `~/.alphaclaw`): persistent state root for `.openclaw/`, `.env`, logs, and SQLite databases.
+- **To finish onboarding and start the gateway:** add an AI provider key (Anthropic, OpenAI, Gemini, Particle, or others) plus GitHub workspace sync credentials (`GITHUB_TOKEN` and `GITHUB_WORKSPACE_REPO`) in the Setup UI wizard at `http://localhost:3000`. No provider or GitHub token is needed just to boot the Setup UI or run diagnostics.
 
-- **Setup UI:** Password-protected web dashboard for onboarding, configuration, and day-to-day management.
-- **Guided Onboarding:** Step-by-step setup wizard — model selection, provider credentials, GitHub repo, channel pairing.
-- **Multi-Agent Management:** Sidebar-driven agent navigation with create, rename, and delete flows. Per-agent overview cards, channel bindings, and URL-driven agent selection.
-- **Gateway Manager:** Spawns, monitors, restarts, and proxies the OpenClaw gateway as a managed child process.
-- **Watchdog:** Crash detection, crash-loop recovery, auto-repair (`openclaw doctor --fix`), Telegram/Discord/Slack notifications, and a live interactive terminal for monitoring gateway output directly from the browser.
-- **Channel Orchestration:** Telegram, Discord, and Slack bot pairing with per-agent channel bindings, credential sync, and a guided wizard for splitting Telegram into multi-threaded topic groups as your usage grows.
-- **Google Workspace:** OAuth integration for Gmail, Calendar, Drive, Docs, Sheets, Tasks, Contacts, and Meet, plus guided Gmail watch setup with Google Pub/Sub topic, subscription, and push endpoint handling.
-- **Cron Jobs:** Dedicated cron tab with job management, an interactive rolling calendar, run-history drilldowns, trend analytics, and per-run usage breakdowns.
-- **Nodes:** Guided local-node setup for VPS deployments with per-node browser attach checks, reconnect commands, and routing/pairing controls.
-- **Webhooks:** Named webhook endpoints with per-hook transform modules, request logging, payload inspection, editable delivery destinations, and OAuth callback support for third-party auth flows.
-- **File Explorer:** Browser-based workspace explorer with file visibility, inline edits, diff view, and Git-aware sync for quick fixes without SSH.
-- **Prompt Hardening:** Ships anti-drift bootstrap prompts (`AGENTS.md`, `TOOLS.md`) injected into your agent's system prompt on every message — enforcing safe practices, commit discipline, and change summaries out of the box.
-- **Git Sync:** Automatic hourly commits of your OpenClaw workspace to GitHub with configurable cron schedule. Combined with prompt hardening, every agent action is version-controlled and auditable.
-- **Version Management:** In-place updates for both AlphaClaw and OpenClaw with in-app release notes, changelog review, and one-click apply.
-- **Codex OAuth:** Built-in PKCE flow for OpenAI Codex CLI model access.
-
-## Why AlphaClaw
-
-- **Zero to production in one deploy:** Render/Railway templates ship a complete stack — no manual gateway setup.
-- **Self-healing:** Watchdog detects crashes, enters repair mode, relaunches the gateway, and notifies you.
-- **Everything in the browser:** No SSH, no config files to hand-edit, no CLI required after first deploy.
-- **Stays out of the way:** AlphaClaw manages infrastructure; OpenClaw handles the AI.
-
-## No Lock-in. Eject Anytime.
-
-AlphaClaw simply wraps OpenClaw, it's not a dependency. Remove AlphaClaw and your agent keeps running. Nothing proprietary, nothing to migrate.
-
-## Quick Start
-
-### Deploy on Render (recommended)
-
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/templates/alphaclaw)
-
-Render sponsors AlphaClaw. Use code **`RENDER-ALPHACLAW`** to redeem **$50 in Render credits**. The deployment is maintained in Render's [official AlphaClaw template repository](https://github.com/render-examples/openclaw-render-template).
-
-### Other deployment options
-
-[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/openclaw-fast-start?referralCode=jcFhp_&utm_medium=integration&utm_source=template&utm_campaign=generic)
-
-Set `SETUP_PASSWORD` at deploy time and visit your deployment URL. The welcome wizard handles the rest.
-
-> **Railway users:** after deploying, upgrade to the **Hobby plan** and redeploy to ensure your service has at least **8 GB of RAM**. The Trial plan's memory limit can cause out-of-memory crashes during normal operation.
-
-### Local / Docker
+Clone, install dependencies (`npm ci` builds the Setup UI bundle via its `prepare` hook), and boot against a local state root (`alphaclaw start` binds `127.0.0.1` outside a container; set `TRUST_PROXY_HOPS=0` when running without a reverse proxy):
 
 ```bash
-npm install @chrysb/alphaclaw
-npx alphaclaw start
+git clone https://github.com/diazMelgarejo/AlphaClaw.git
+cd AlphaClaw
+npm ci
+SETUP_PASSWORD='<your-password>' TRUST_PROXY_HOPS=0 node bin/alphaclaw.js start --root-dir ~/alphaclaw-demo --port 3000
 ```
 
-Or with Docker:
+### Worked example (verify health and diagnostics)
 
-```dockerfile
-FROM node:22-slim
-RUN apt-get update && apt-get install -y git curl procps cron tini && rm -rf /var/lib/apt/lists/*
-WORKDIR /app
-COPY package.json ./
-RUN npm install --omit=dev
-ENV PATH="/app/node_modules/.bin:$PATH"
-ENV ALPHACLAW_ROOT_DIR=/data
-EXPOSE 3000
-ENTRYPOINT ["/usr/bin/tini", "--"]
-CMD ["alphaclaw", "start"]
+In a second terminal inside the cloned `alphaclaw` directory, probe the unauthenticated health endpoints and run the read-only CLI diagnostic bundle against the same state root (wait about 5 to 10 seconds after startup so the boot report is written):
+
+```bash
+curl -s http://127.0.0.1:3000/health
+# {"status":"starting","gateway":"starting"}
+
+curl -s -w "\nHTTP %{http_code}\n" http://127.0.0.1:3000/health/ready
+# {"status":"starting","gateway":"starting"}
+# HTTP 503
+
+node bin/alphaclaw.js diagnose --root-dir ~/alphaclaw-demo
+# # AlphaClaw diagnose
+# - mode: cli (disk only)
+# ...
+# - sections: 13 — live 4, disk 8, unavailable 1 (watchdog)
+# - current boot verdict: consistent
 ```
 
-The server listens on `127.0.0.1` by default on bare metal. When
-`/.dockerenv` is present, it listens on `0.0.0.0` so Docker bridge networking
-and published ports can reach it. `ALPHACLAW_ROOT_DIR` does not affect binding.
-Set `ALPHACLAW_BIND_HOST` before starting AlphaClaw to override either default
-(for example, `0.0.0.0` for a container without that marker, or `127.0.0.1`
-for Docker host networking). Blank values use the default. Restart AlphaClaw
-after changing it.
+`/health` returns HTTP `200` whenever the admin server is reachable (even before onboarding finishes), so orchestrators do not restart-loop a fresh box. `/health/ready` returns HTTP `503` until onboarding completes and the OpenClaw gateway is healthy. Open `http://localhost:3000` and sign in with `SETUP_PASSWORD` to finish onboarding and launch the gateway.
 
-Binding all interfaces does not restrict who can reach the Setup UI. Limit
-Docker port publishing to host loopback (for example, `127.0.0.1:3000:3000`)
-or use firewall/reverse-proxy access controls when remote access is required.
+### Docker deployment
 
-## Setup UI
+Run `npm ci` first (so `npm pack` can run its `prepack` UI build). Because `.dockerignore` excludes `*.tgz` from the repo root, stage [`Dockerfile`](Dockerfile) and the packed tarball into a temporary build context (matching `tests/container/container-helpers.js`):
 
-| Tab           | What it manages                                                                                                          |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| **General**   | Gateway status, channel health, pending pairings, Google Workspace, repo sync schedule, OpenClaw dashboard               |
-| **Browse**    | File explorer for workspace visibility, inline edits, diff review, and Git-backed sync                                   |
-| **Usage**     | Token summaries, per-session and per-agent cost and token breakdown with source/agent dimension comparisons              |
-| **Cron**      | Cron job management, interactive rolling calendar, run-history drilldowns, trend analytics, and per-run usage breakdowns |
-| **Nodes**     | Guided local-node setup for VPS deployments, per-node browser attach, reconnect commands, and routing/pairing controls   |
-| **Watchdog**  | Health monitoring, crash-loop status, auto-repair toggle, notifications, event log, live log tail, interactive terminal  |
-| **Providers** | AI provider credentials (Anthropic, OpenAI, Gemini, Mistral, Voyage, Groq, Deepgram) and model selection                 |
-| **Envars**    | Environment variables — view, edit, add — with gateway restart prompts                                                   |
-| **Webhooks**  | Webhook endpoints, transform modules, request history, payload inspection, OAuth callbacks, Gmail watch delivery flows   |
+```bash
+ctx="$(mktemp -d)"
+cp Dockerfile "$ctx/Dockerfile"
+npm pack --pack-destination "$ctx" >/dev/null
+mv "$ctx"/alphaclaw-*.tgz "$ctx/alphaclaw.tgz"
+docker build -t alphaclaw "$ctx"
+rm -rf "$ctx"
+docker run -d --restart=unless-stopped -p 127.0.0.1:3000:3000 -e SETUP_PASSWORD='<your-password>' -e TRUST_PROXY_HOPS=0 -v alphaclaw-data:/data alphaclaw
+```
 
-## CLI
+The reference [`Dockerfile`](Dockerfile) builds on `node:24.24.0-slim` with `tini`, `tmux`, `lsof`, and the pinned Claude Code CLI for local rescue. Keep `--restart=unless-stopped` (or `--restart=always`) because container self-updates exit and rely on Docker to respawn the process, and keep `TRUST_PROXY_HOPS=0` without a reverse proxy (default `1` assumes one proxy writing `X-Forwarded-For`). See [Setup, Deployment, UI, and CLI](docs/setup-and-deployment.md) for Render, Railway, normal-user installs, and resource autotuning.
 
-| Command                                                    | Description                                   |
-| ---------------------------------------------------------- | --------------------------------------------- |
-| `alphaclaw start`                                          | Start the server (Setup UI + gateway manager) |
-| `alphaclaw git-sync -m "message"`                          | Commit and push the OpenClaw workspace        |
-| `alphaclaw telegram topic add --thread <id> --name <text>` | Register a Telegram topic mapping             |
-| `alphaclaw version`                                        | Print version                                 |
-| `alphaclaw help`                                           | Show help                                     |
+## What AlphaClaw Manages
+
+| Area | What it does |
+| --- | --- |
+| **Setup UI and Chat** | Password-protected Preact dashboard for onboarding, multi-agent switching, durable browser chat, file browsing, schedules, usage, and beta Team Access. |
+| **Watchdog and Recovery** | Monitors gateway liveness and `/readyz`, runs crash-loop and memory-leak restarts, auto-tunes heap/DB limits to host RAM, runs Drift Doctor checks, and alerts via Telegram or Slack. |
+| **Git-Backed State** | Commits and pushes `.openclaw/` workspace changes on demand via `git-sync` (and on an hourly cron in root/Docker installs where `alphaclaw` is installed on `PATH`), with per-checkout GitHub credential routing and push checks. |
+| **Integrations and Proxies** | Manages Telegram forum topics, Discord, WhatsApp QR linking, Slack read-only OAuth, Google Workspace via GBrain broker, webhooks, Agent Relay MCP, OpenAI-compatible `/v1` proxy, A2A peers, and Agent Administration. |
+| **Local Rescue** | Launches a detached `tmux` `claude remote-control` session behind revocable `/rescue/<token>` links for admins. |
+| **No Lock-In** | Stores standard OpenClaw files under `ALPHACLAW_ROOT_DIR/.openclaw`. Remove AlphaClaw and run OpenClaw directly with zero migration. |
 
 ## Architecture
 
@@ -148,100 +96,55 @@ graph TD
     GW --> DATA["ALPHACLAW_ROOT_DIR<br/><small>.openclaw/ · .env · logs · SQLite</small>"]
 ```
 
-## Watchdog
+## CLI Commands
 
-The built-in watchdog monitors gateway health and recovers from failures automatically.
+Common commands below (in a source checkout, replace `alphaclaw` with `node bin/alphaclaw.js`; bare `alphaclaw` is on `PATH` in Docker or after `npm link`). Run `node bin/alphaclaw.js --help` or see [CLI reference](docs/setup-and-deployment.md#cli) for the full catalog:
 
-| Capability               | Details                                                                |
-| ------------------------ | ---------------------------------------------------------------------- |
-| **Health checks**        | Periodic `openclaw health` with configurable interval                  |
-| **Crash detection**      | Listens for gateway exit events                                        |
-| **Crash-loop detection** | Threshold-based (default: 3 crashes in 300s)                           |
-| **Auto-repair**          | Runs `openclaw doctor --fix --yes`, relaunches gateway                 |
-| **Notifications**        | Telegram, Discord, and Slack alerts for crashes, repairs, and recovery |
-| **Event log**            | SQLite-backed incident history with API and UI access                  |
+| Command | Purpose |
+| --- | --- |
+| `alphaclaw start [--root-dir <path>] [--port <n>]` | Start the Setup UI server, watchdog, and managed OpenClaw gateway (requires `SETUP_PASSWORD`). |
+| `alphaclaw diagnose [--root-dir <path>] [--json]` | Print a read-only diagnostic bundle (boot reports, schema state, pidfile, incidents, log tail). |
+| `alphaclaw git-sync --message <text> [--file <path>]` | Commit, integrate, and push managed `.openclaw/` changes (requires `GITHUB_TOKEN` and `GITHUB_WORKSPACE_REPO`). |
+| `alphaclaw admin manifest` / `alphaclaw admin <METHOD> <path>` | Inspect the agent-admin catalog or call approved local `/api` endpoints. |
+| `alphaclaw telegram topics list [--group <id>] [--json]` | List registered, discovered, and stale Telegram forum topics (`telegram topic add` and `telegram topic create` use singular `topic`). |
+| `alphaclaw openclaw-package check [--pin <ver>] [--json]` | Verify `ALPHACLAW_OPENCLAW_PACKAGES` without modifying the installed runtime. |
 
-## Environment Variables
+## Limits and Non-Goals
 
-| Variable                          | Required | Description                                        |
-| --------------------------------- | -------- | -------------------------------------------------- |
-| `SETUP_PASSWORD`                  | Yes      | Password for the Setup UI                          |
-| `OPENCLAW_GATEWAY_TOKEN`          | Auto     | Gateway auth token (auto-generated if unset)       |
-| `GITHUB_TOKEN`                    | Yes      | GitHub PAT for workspace repo                      |
-| `GITHUB_WORKSPACE_REPO`           | Yes      | GitHub repo for workspace sync (e.g. `owner/repo`) |
-| `TELEGRAM_BOT_TOKEN`              | Optional | Telegram bot token                                 |
-| `DISCORD_BOT_TOKEN`               | Optional | Discord bot token                                  |
-| `SLACK_BOT_TOKEN`                 | Optional | Slack bot token (Socket Mode)                      |
-| `WATCHDOG_AUTO_REPAIR`            | Optional | Enable auto-repair on crash (`true`/`false`)       |
-| `WATCHDOG_NOTIFICATIONS_DISABLED` | Optional | Disable watchdog notifications (`true`/`false`)    |
-| `PORT`                            | Optional | Server port (default `3000`)                       |
-| `ALPHACLAW_BIND_HOST`             | Optional | Listen address override (default loopback; all IPv4 interfaces when `/.dockerenv` is present) |
-| `ALPHACLAW_ROOT_DIR`              | Optional | Data directory (default `/data`)                   |
-| `ALPHACLAW_SKIP_SYSTEM_CRON_INSTALL` | Optional | Skip writes to `/etc/cron.d` while keeping cron config (`true`/`false`); the managed hourly script still exits when sync is disabled |
-| `ALPHACLAW_GIT_SHIM_PATH`         | Optional | Install the managed git auth shim at this path and prepend its directory to runtime `PATH` (default `/usr/local/bin/git`) |
-| `ALPHACLAW_GIT_ASKPASS_PATH`      | Optional | Install the git askpass helper at this path (default `$TMPDIR/alphaclaw-git-askpass.sh`) |
-| `TRUST_PROXY_HOPS`                | Optional | Trust proxy hop count for correct client IP        |
-| `REMOTE_MCP_URL`                  | Optional | Upstream remote MCP server URL. When set together with `REMOTE_MCP_API_TOKEN`, AlphaClaw writes a managed `mcp.servers.<name>` entry to `openclaw.json` on every gateway start. |
-| `REMOTE_MCP_API_TOKEN`            | Optional | Bearer token for the remote MCP server. Persisted in `openclaw.json` as the `${REMOTE_MCP_API_TOKEN}` reference, never as plaintext. |
-| `REMOTE_MCP_NAME`                 | Optional | Key under `mcp.servers.<name>`. Defaults to `remote`. Set it to label the entry (e.g. `sure`, `notion`). |
-| `REMOTE_MCP_PROXY_URL`            | Optional | When set, OpenClaw connects here instead of `REMOTE_MCP_URL`. Intended for a same-host scanning proxy (e.g. `pipelock mcp proxy --listen <REMOTE_MCP_PROXY_URL> --upstream <REMOTE_MCP_URL>`). Implementation is proxy-agnostic. |
+- **No Windows server:** runs on Linux, macOS and Docker. Containers and Linux servers are the main target of the shared code.
+- **Pinned OpenClaw version:** runs the exact `openclaw` dependency pinned in `package.json` (`2026.12.21`). In-app OpenClaw version switching is removed; pin moves ship with AlphaClaw updates.
+- **Source and Docker fork:** `garrytan/alphaclaw` is maintained separately from upstream [chrysb/alphaclaw](https://github.com/chrysb/alphaclaw) and does not publish to npm.
+- **Single-host supervisor:** supervises one local OpenClaw gateway on `127.0.0.1:18789` per persistent state directory, not multi-node HA clustering.
+- **Memory floor:** allocate at least **2 GB RAM and 1 CPU** in production. 512 MB containers can OOM under normal load when running the server, gateway, cron sync, and sidecars together.
 
-## OpenAI-compatible `/v1` proxy
-
-AlphaClaw can expose an OpenAI-compatible API surface on the same public port as the Setup UI. It is disabled by default. Enable it from the Setup UI under General -> Features -> API; the setting is persisted in `alphaclaw.json` in the OpenClaw repo so workspace sync can commit the change.
-
-| Path                            | Method  | Notes                                                              |
-| ------------------------------- | ------- | ------------------------------------------------------------------ |
-| `/v1/chat/completions`          | POST    | Streams when `stream: true`. Use `model: "openclaw/default"` or `openclaw/<agentId>`. |
-| `/v1/responses`                 | POST    | OpenClaw's `/v1/responses` surface (enabled together with chat completions). |
-| `/v1/embeddings`                | POST    | Routes to OpenClaw's embeddings endpoint.                          |
-| `/v1/models`, `/v1/models/<id>` | GET     | Lists OpenClaw agent targets.                                      |
-
-When enabled, the proxy forwards requests to the loopback OpenClaw gateway. AlphaClaw requires `Authorization: Bearer <OPENCLAW_GATEWAY_TOKEN>` and rejects requests when the gateway token is missing or does not match before forwarding to OpenClaw. Failed bearer-token attempts are rate-limited before proxying. The setup-UI cookie is stripped before forwarding, hop-by-hop response headers are not passed through, and `/v1` JSON request bodies are accepted up to 50 MB. When disabled or missing from `alphaclaw.json`, `/v1` requests return 404.
-
-**Security boundary (important).** OpenClaw treats `/v1/chat/completions` as a full operator-access surface. A caller with a valid `OPENCLAW_GATEWAY_TOKEN` can run any tool the configured agent profile allows. Treat this token like an owner credential:
-
-- Use this surface only for trusted server-to-server callers (for example, a self-hosted app that needs OpenClaw as its external assistant).
-- Do not hand the gateway token to end-user clients.
-- If your front door is public (Render, Fly, fly-style PaaS), make sure `SETUP_PASSWORD` is strong and that the gateway token is held by exactly one trusted backend.
-
-When `REMOTE_MCP_URL` + `REMOTE_MCP_API_TOKEN` are set, AlphaClaw also registers an `mcp.servers.<REMOTE_MCP_NAME>` block (default key `remote`) in `openclaw.json` so the agent can call back into that remote MCP server. Set `REMOTE_MCP_PROXY_URL` to route those callbacks through a same-host scanning proxy (for example a Pipelock MCP reverse proxy running in the same container).
-
-## Security Notes
-
-AlphaClaw is a convenience wrapper — it intentionally trades some of OpenClaw's default hardening for ease of setup. You should understand what's different:
-
-| Area                    | What AlphaClaw does                                                                                                                   | Trade-off                                                                                              |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| **Setup password**      | All gateway access is gated behind a single `SETUP_PASSWORD`. Brute-force protection is built in (exponential backoff lockout).       | Simpler than OpenClaw's pairing code flow, but the password must be strong.                            |
-| **One-click pairing**   | Channel pairings (Telegram/Discord/Slack) can be approved from the Setup UI instead of the CLI.                                       | No terminal access required, but anyone with the setup password can approve pairings.                  |
-| **Auto CLI approval**   | The first CLI device pairing is auto-approved so you can connect without a second screen. Subsequent requests appear in the UI.       | Removes the manual pairing step for the initial CLI connection.                                        |
-| **Query-string tokens** | Webhook URLs support `?token=<WEBHOOK_TOKEN>` for providers that don't support `Authorization` headers. Warnings are shown in the UI. | Tokens may appear in server logs and referrer headers. Use header auth when your provider supports it. |
-| **Gateway token**       | `OPENCLAW_GATEWAY_TOKEN` is auto-generated and injected into the environment so the proxy can authenticate with the gateway.          | The token lives in the `.env` file on the server — standard for managed deployments but worth noting.  |
-
-At each start AlphaClaw writes `alphaclaw-instance.json` to its data folder, with a random key inside. On macOS and Linux only its user can read the file; on Windows it is as private as the folder, like `.env`. Local tools use it with `GET /instance-proof` to check that they talk to this install before they send the setup password.
-
-One server manages a data folder: while it runs it holds an operating system lock on `alphaclaw.lock`, and a second `start` on that folder exits without changing anything. The system frees the lock however the server ends, so never delete the file by hand. A version from before this lock is not noticed, so stop it before the first start of a newer one. The lock works on one host. Data folders on network shares, or shared between containers, are not guaranteed: give each server its own folder.
-
-If you need OpenClaw's full security posture (manual pairing codes, no query-string tokens, no auto-approval), use OpenClaw directly without AlphaClaw.
-
-## Development
+## Development and Testing
 
 ```bash
-npm install
-npm run build:ui        # Generate Setup UI bundle, Tailwind CSS, and vendor CSS (required for local runs from a git checkout)
-npm test                # Full suite (440 tests)
-npm run test:watchdog   # Watchdog-focused suite (14 tests)
-npm run test:watch      # Watch mode
-npm run test:coverage   # Coverage report
+npm ci                     # install dependencies and build lib/public/dist/ (Node 24.24.0+ or 26.12.1+)
+npm run build:ui           # rebuild lib/public/dist/ after editing lib/public/
+npm test                   # hermetic Vitest suite (fast, no Docker or live gateway)
+npm run test:live          # live OpenClaw e2e suite against the pinned runtime
+npm run test:container     # Docker build, restart, and self-upgrade container suite
 ```
 
-**Requirements:** Node.js ≥ 24.22.1 on Node 24, or ≥ 26.12.1 (recommended)
+CI (`.github/workflows/ci.yml` and `.github/workflows/container-e2e.yml`) requires `test (24)` and the container-e2e `gate` check on `main`; `test (26)` runs as a non-blocking early-warning lane. See [Cloud Container Testing](docs/cloud-testing.md) and [AGENTS.md](AGENTS.md) before modifying runtime code or running container suites.
 
-## Official Website
+## Documentation
 
-[alphaclaw.md](https://alphaclaw.md) is the official AlphaClaw website.
+| Guide | Covers |
+| --- | --- |
+| [Setup, Deployment, UI, and CLI](docs/setup-and-deployment.md) | Render, Railway, Docker, normal-user installs, Setup UI pages, Particle, Team Access, deleted agents, CLI options, Git sync, and dev test tiers. |
+| [Operations, Pin, Watchdog, and Local Rescue](docs/operations.md) | OpenClaw pin lifecycle, Watchdog checks, push/credential verification, fix probes, hooks, required plugins, box lock, deploy behavior, and Claude Code rescue runbook. |
+| [Integrations, Agent Admin, Relay, and Proxies](docs/integrations.md) | Agent Administration, Secret Drop, Connect Slack, Agent Relay MCP, Guest Notes, AgentRun reporter, Google Workspace, `/v1` proxy, and A2A peers. |
+| [Environment Variables Reference](docs/environment-variables.md) | Complete inventory of server, gateway, watchdog, relay, and integration environment variables. |
+| [The Page Only over Tailscale](docs/tailscale-only-page.md) | Closing the page to the internet with Tailscale, what stays public, turning it off, and the sign-in list. |
+| [Security Notes](docs/security.md) | Authentication model, secret isolation, and deployment-only environment boundaries. |
+| [Upgrade Troubleshooting](docs/upgrade-troubleshooting.md) | Recovery runbooks for boot holds, schema checks, readiness failures, and lost-turn investigations. |
+| [Architecture Subsystems](docs/architecture/subsystems.md) | Subsystem contracts, boot lifecycle, and [OpenClaw Pin History](docs/architecture/openclaw-pin-history.md). |
+| [Design Docs](docs/designs/) | Deep specs for gateway state, memory, Agent Relay, Agent Admin, required plugins, chat, and [Doctor Plugin Compatibility](docs/openclaw-doctor-plugin-compatibility.md). |
 
-## License
+### OpenClaw Version
 
-MIT
+AlphaClaw runs **OpenClaw 2026.12.21 (the current pin)** with no in-UI version switching. For SQLite schema compatibility, migration guidance, and rollback steps, see [OpenClaw Version](docs/operations.md#openclaw-version) and [Upgrade Troubleshooting](docs/upgrade-troubleshooting.md).
+
+See [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md), [LICENSE](LICENSE) (MIT), and upstream project site [alphaclaw.md](https://alphaclaw.md).

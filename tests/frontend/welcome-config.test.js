@@ -2,6 +2,38 @@ const loadWelcomeConfig = async () =>
   import("../../lib/public/js/components/onboarding/welcome-config.js");
 
 describe("frontend/welcome-config", () => {
+  it("counts server-detected external channels as configured (#113)", async () => {
+    const welcomeConfig = await loadWelcomeConfig();
+    expect(
+      welcomeConfig.hasAnyChannelConfigured({}, { detectedChannelIds: ["signal"] }),
+    ).toBe(true);
+    expect(
+      welcomeConfig.hasAnyChannelConfigured({}, { detectedChannelIds: [] }),
+    ).toBe(false);
+    // No ctx at all: exactly the old token-only behavior.
+    expect(welcomeConfig.hasAnyChannelConfigured({})).toBe(false);
+    expect(
+      welcomeConfig.hasAnyChannelConfigured({ TELEGRAM_BOT_TOKEN: "t" }),
+    ).toBe(true);
+    // Half-configured Slack still doesn't count.
+    expect(
+      welcomeConfig.hasAnyChannelConfigured(
+        { SLACK_BOT_TOKEN: "b" },
+        { detectedChannelIds: [] },
+      ),
+    ).toBe(false);
+  });
+
+  it("asks for nothing in a read-only setup, but refuses half of the GitHub pair", async () => {
+    const { findFirstInvalidWelcomeGroup, getWelcomeGroupError } = await loadWelcomeConfig();
+    const readOnly = { _GITHUB_FLOW: "read-only" };
+    expect(findFirstInvalidWelcomeGroup(readOnly, { hasAi: false })).toBe(null);
+    for (const half of [{ GITHUB_TOKEN: "t" }, { GITHUB_WORKSPACE_REPO: "owner/repo" }]) {
+      expect(getWelcomeGroupError("github", { ...readOnly, ...half })).toContain("leave both blank");
+    }
+    expect(findFirstInvalidWelcomeGroup({ _GITHUB_FLOW: "fresh" })?.id).toBe("github");
+  });
+
   it("reports a target repo format error for invalid GitHub input", async () => {
     const welcomeConfig = await loadWelcomeConfig();
 

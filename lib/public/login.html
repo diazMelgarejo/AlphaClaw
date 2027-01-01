@@ -4,21 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>alphaclaw</title>
-    <link
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&display=swap"
-      rel="stylesheet"
-    />
     <link rel="icon" type="image/svg+xml" href="./img/logo.svg" />
     <link rel="stylesheet" href="./css/theme.css" />
     <link rel="stylesheet" href="./css/tailwind.generated.css" />
-    <script>
-      try {
-        var t = localStorage.getItem("alphaclaw.ui.theme");
-        if (t === "system") t = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
-        else if (t !== "dark" && t !== "light") t = "dark";
-        document.documentElement.dataset.theme = t;
-      } catch {}
-    </script>
+    <script src="./js/theme-prepaint.js"></script>
   </head>
   <body class="min-h-screen flex items-center justify-center p-4">
     <div class="max-w-sm w-full relative z-10">
@@ -41,15 +30,70 @@
         id="login-form"
         class="bg-surface border border-border rounded-xl p-4 space-y-3"
       >
+        <p id="invite-heading" class="text-sm hidden" style="color: var(--text)">
+          You've been invited to this AlphaClaw. Create your account:
+        </p>
+        <input
+          id="email"
+          type="email"
+          placeholder="Email"
+          autocomplete="username"
+          class="w-full bg-field border border-border rounded-lg px-3 py-2 text-sm outline-none focus:border-fg-muted hidden"
+          style="color: var(--text)"
+        />
+        <input
+          id="display-name"
+          type="text"
+          placeholder="Display name (optional)"
+          autocomplete="name"
+          class="w-full bg-field border border-border rounded-lg px-3 py-2 text-sm outline-none focus:border-fg-muted hidden"
+          style="color: var(--text)"
+        />
         <input
           id="password"
           type="password"
           placeholder="Password"
           autofocus
+          autocomplete="current-password"
           class="w-full bg-field border border-border rounded-lg px-3 py-2 text-sm outline-none focus:border-fg-muted"
           style="color: var(--text)"
         />
-        <div id="error" class="text-status-error-muted text-xs hidden"></div>
+        <input
+          id="password-confirm"
+          type="password"
+          placeholder="Confirm password"
+          autocomplete="new-password"
+          class="w-full bg-field border border-border rounded-lg px-3 py-2 text-sm outline-none focus:border-fg-muted hidden"
+          style="color: var(--text)"
+        />
+        <div id="recovery" class="space-y-2 hidden">
+          <p id="recovery-help" class="text-xs" style="color: var(--text-muted)">
+            Locked out? Enter the recovery code set as
+            <code>ALPHACLAW_LOGIN_RECOVERY_CODE</code> in your hosting
+            environment, with your password. Not set? Set 32+ random
+            characters there (for example <code>openssl rand -hex 32</code>)
+            and redeploy, or wait until the lockout ends.
+          </p>
+          <input
+            id="recovery-code"
+            type="password"
+            placeholder="Recovery code"
+            autocomplete="off"
+            spellcheck="false"
+            aria-describedby="recovery-help"
+            class="w-full bg-field border border-border rounded-lg px-3 py-2 text-sm outline-none focus:border-fg-muted"
+            style="color: var(--text)"
+          />
+        </div>
+        <div id="error" class="text-status-error-muted text-xs hidden" role="status" aria-live="polite"></div>
+        <button
+          id="recovery-toggle"
+          type="button"
+          class="w-full text-xs hidden"
+          style="color: var(--text-muted)"
+        >
+          Locked out? Use your recovery code
+        </button>
         <button
           id="submit-btn"
           type="submit"
@@ -58,67 +102,14 @@
         >
           Enter
         </button>
+        <button
+          id="mode-toggle"
+          type="button"
+          class="w-full text-xs hidden"
+          style="color: var(--text-muted)"
+        ></button>
       </form>
     </div>
-    <script>
-      const formEl = document.getElementById("login-form");
-      const passwordEl = document.getElementById("password");
-      const submitButtonEl = document.getElementById("submit-btn");
-
-      const syncButtonState = () => {
-        const hasValue = passwordEl.value.length > 0;
-        submitButtonEl.disabled = !hasValue;
-      };
-
-      passwordEl.addEventListener("input", syncButtonState);
-
-      const setPendingState = (isPending) => {
-        submitButtonEl.disabled = isPending;
-        submitButtonEl.classList.toggle("opacity-70", isPending);
-        submitButtonEl.classList.toggle("cursor-not-allowed", isPending);
-      };
-
-      formEl.addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const password = document.getElementById("password").value;
-        const errorEl = document.getElementById("error");
-        errorEl.classList.add("hidden");
-        setPendingState(true);
-        try {
-          const res = await fetch("/api/auth/login", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ password }),
-          });
-          const data = await res.json();
-          if (data.ok) {
-            window.location.href = "/";
-          } else {
-            if (res.status === 429) {
-              const retryAfterFromHeader = Number.parseInt(
-                res.headers.get("retry-after") || "0",
-                10,
-              );
-              const retryAfterSec =
-                Number.isFinite(data.retryAfterSec) && data.retryAfterSec > 0
-                  ? data.retryAfterSec
-                  : Number.isFinite(retryAfterFromHeader) &&
-                      retryAfterFromHeader > 0
-                    ? retryAfterFromHeader
-                    : 30;
-              errorEl.textContent = `Too many attempts. Try again in ${retryAfterSec}s.`;
-            } else {
-              errorEl.textContent = data.error || "Login failed";
-            }
-            errorEl.classList.remove("hidden");
-          }
-        } catch {
-          errorEl.textContent = "Connection error";
-          errorEl.classList.remove("hidden");
-        } finally {
-          setPendingState(false);
-        }
-      });
-    </script>
+    <script src="./js/login.js"></script>
   </body>
 </html>

@@ -9,7 +9,7 @@ const {
   kInstanceFile,
   kProofPath,
 } = require("../../lib/server/instance-proof");
-const { startServerLifecycle } = require("../../lib/server/init/server-lifecycle");
+const { createServerLifecycle } = require("../../lib/server/init/server-lifecycle");
 
 const kLoopback = "127.0.0.1";
 
@@ -148,19 +148,18 @@ describe("server/instance-proof", () => {
   it("is published once the server listens, and before anything boots", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     const order = [];
-    const server = { listen: vi.fn() };
-    startServerLifecycle({
+    const server = http.createServer();
+    const lifecycle = createServerLifecycle({
       server,
-      PORT: 3000,
+      PORT: 0,
       isOnboarded: () => true,
+      onBound: () => order.push(server.address() ? "published" : "too early"),
       runOnboardedBootSequence: () => order.push("boot"),
-      onListening: async () => {
-        await new Promise((resolve) => setTimeout(resolve, 10));
-        order.push("published");
-      },
     });
+    lifecycle.startListening();
     expect(order).toEqual([]);
-    await server.listen.mock.calls[0][2]();
+    await new Promise((resolve) => server.once("listening", resolve));
     expect(order).toEqual(["published", "boot"]);
+    await new Promise((resolve) => server.close(resolve));
   });
 });

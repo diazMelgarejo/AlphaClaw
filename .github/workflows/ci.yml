@@ -2,76 +2,214 @@ name: CI
 
 on:
   push:
-    branches: [main, pr-4-macos, feature/MacOS-post-install]
+    branches: [main, clean/macos-27]
   # Any base: a stacked pull request targets its parent branch, and needs the same tests.
   pull_request:
 
+# A new push to a pull request cancels that PR's older run. Every other run
+# gets a group of its own, so it is never cancelled, queued behind another or
+# dropped while pending, as a shared group would do: each push to main (which
+# publishes the test inventory and coverage) and each re-run (attempt 2 or
+# later), so re-running an older head can never cancel or displace the current
+# head's required checks.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.run_attempt == 1 && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Read-only token (fix wave F177): the job runs third-party code (npm
+# lifecycle scripts, the UI build, the test suite) with GITHUB_TOKEN in the
+# step env; nothing here needs to write to the repo.
 permissions:
   contents: read
+  # The PR test-inventory guard downloads the base commit's inventory artifact.
+  actions: read
 
 jobs:
   test:
-    name: Test (Node ${{ matrix.node-version }} / ${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
+    # The branch ruleset requires the context "test (24)" plus the container
+    # `gate`. Node 26 runs as an early-warning lane (fix wave F178 pattern): its
+    # failure is reported but does not block the merge until the ruleset lists
+    # "test (26)" as required (promote it once it has been green for a week).
+    # Node 22 left the matrix in v0.9.80: OpenClaw 2026.9.3 requires >=24.16.
+    # AlphaClaw requires >=24.24.0 / >=26.12.1 (lib/node-runtime.js), newer
+    # than the runner image's cached Node can be, so setup-node resolves the
+    # newest patch of each line (check-latest) instead of the toolcache copy.
+    continue-on-error: ${{ matrix.node-version == 26 }}
 
+    # On pull requests run both Node 24 (required) and Node 26 (non-blocking
+    # early-warning lane). On pushes to main run Node 24 once with coverage
+    # enabled so main emits tested-tree, test-inventory-node24, and
+    # coverage-node24 in a single pass instead of running the suite 3x.
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        node-version: [24.22.1, 26.12.1]
-        # The server does not run on Windows, but people develop there, so keep
-        # the tests passing on it with one Node version.
-        include:
-          - os: windows-latest
-            node-version: 24.22.1
+        node-version: ${{ fromJSON(github.event_name == 'pull_request' && '[24, 26]' || '[24]') }}
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          check-latest: true
+          cache: npm
+
+      # Version guard: a PR's package.json version must strictly advance the
+      # base branch's, so concurrent PRs can't both claim the same number and
+      # slip through (the renumber races the v0.9.3x–v0.9.6x wave hit). Every
+      # PR bumps, including reverts. See CLAUDE.md "Merge unification safety".
+      - name: Version guard
+        # Once per PR is enough — the guard is not Node-version dependent.
+        if: github.event_name == 'pull_request' && matrix.node-version == 24
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          git show "origin/${BASE_REF}:package.json" > /tmp/base-package.json
+          node scripts/ci/assert-version-advances.mjs /tmp/base-package.json ./package.json
+
+      - run: npm ci
+
+      - run: npm run build:ui
+
+      - run: npm install --global pnpm@11.15.1
+
+      # tests/server/relay-guard-inert-notes.test.js runs the relay guard's
+      # allowed shell shapes in real bash, zsh and dash; the runner image
+      # may have no zsh. Scope apt-get strictly to official Ubuntu sources so
+      # broken third-party runner repositories (such as packages.microsoft.com
+      # returning 403 on ubuntu-latest) never break CI.
+      - name: Install zsh
+        run: |
+          set -euo pipefail
+          if command -v zsh >/dev/null 2>&1; then
+            zsh --version
+            exit 0
+          fi
+          apt_opts=()
+          if [ -s /etc/apt/sources.list.d/ubuntu.sources ]; then
+            apt_opts=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          elif [ -s /etc/apt/sources.list ] && grep -qE '^[[:space:]]*deb[[:space:]]' /etc/apt/sources.list; then
+            apt_opts=(-o Dir::Etc::sourcelist=/etc/apt/sources.list -o Dir::Etc::sourceparts=-)
+          fi
+          sudo apt-get update -qq -o APT::Get::List-Cleanup=0 ${apt_opts[@]+"${apt_opts[@]}"}
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ${apt_opts[@]+"${apt_opts[@]}"} zsh
+          zsh --version
+
+      # The JSON report is this run's test inventory (tests/setup-inventory.js
+      # adds assertion and retry counts). On pushes to main, collect v8
+      # coverage in the same Node 24 pass (scripts/ci/coverage-diff.mjs
+      # compares two coverage-final.json files location by location) so main
+      # emits tested-tree, test-inventory-node24, and coverage-node24 in one
+      # run instead of executing the suite three times.
+      - name: Run hermetic test suite
+        if: github.event_name != 'push' || matrix.node-version != 24
+        run: npm test -- --reporter=default --reporter=json --outputFile=test-reports/vitest.json
+
+      - name: Run hermetic test suite with coverage
+        if: github.event_name == 'push' && matrix.node-version == 24
+        run: npm test -- --reporter=default --reporter=json --outputFile=test-reports/vitest.json --coverage --coverage.reportOnFailure=true --coverage.reporter=json --coverage.reporter=json-summary --coverage.reporter=text-summary --coverage.reportsDirectory=coverage
+
+      - name: Build the test inventory
+        if: always() && matrix.node-version == 24 && hashFiles('test-reports/vitest.json') != ''
+        run: node scripts/ci/test-inventory.mjs --out test-reports/inventory.json test-reports/vitest.json
+
+      # The tree this run tested and every test file it ran (gstack run
+      # evidence, read by the `ci/test-24` profile in .gstack/pregate.json):
+      # /ship carries the lanes `ship_lanes_from` maps from this record instead
+      # of running them again. Written only from a green report.
+      - name: Record the tested tree
+        if: success() && matrix.node-version == 24
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/tested-tree"
+          node scripts/ci/tested-tree.mjs --out "$RUNNER_TEMP/tested-tree/tree.json" test-reports/vitest.json
+
+      - uses: actions/upload-artifact@v4
+        if: success() && matrix.node-version == 24
+        with:
+          name: tested-tree
+          path: ${{ runner.temp }}/tested-tree/tree.json
+          if-no-files-found: error
+
+      # Main's inventory per commit: the base every PR is compared against.
+      - uses: actions/upload-artifact@v4
+        if: always() && github.event_name == 'push' && matrix.node-version == 24 && hashFiles('test-reports/inventory.json') != ''
+        with:
+          name: test-inventory-node24
+          path: test-reports/inventory.json
+
+      # Hermetic coverage for every commit on main (collected in the same
+      # Node 24 pass above).
+      - uses: actions/upload-artifact@v4
+        if: always() && github.event_name == 'push' && matrix.node-version == 24
+        with:
+          name: coverage-node24
+          path: |
+            coverage/coverage-final.json
+            coverage/coverage-summary.json
+          if-no-files-found: ignore
+
+      # A test or test file that disappears, or a passing test that becomes
+      # skipped, is a coverage loss unless a commit in the PR declares it
+      # (Removed-test-file: / Removed-test: / Skipped-test: lines; see
+      # CLAUDE.md). Enforced since v0.10.167, after a week in report mode.
+      #
+      # The pull request that brings this tooling in has a base without it, and
+      # nothing to compare with.
+      - name: Check that the base has an inventory
+        id: base
+        if: github.event_name == 'pull_request' && matrix.node-version == 24
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git cat-file -e "$BASE_SHA:scripts/ci/inventory-guard.sh" 2>/dev/null; then
+            echo "tooling=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::The base commit has no test inventory tooling, so nothing was compared."
+          fi
+
+      - name: Test inventory guard
+        if: github.event_name == 'pull_request' && matrix.node-version == 24 && steps.base.outputs.tooling == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          INVENTORY_GUARD: enforce
+        run: bash scripts/ci/inventory-guard.sh
+
+  # The macOS port. Linux is covered by the job above. The server does not run
+  # on Windows, but people develop there, so its result is reported only.
+  platforms:
+    name: Platform (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os == 'windows-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
         with:
           version: 10.26.0
 
-      - name: Setup Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node-version }}
-          cache: "pnpm"
-
-      - name: Verify arch (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          echo "arch: $(uname -m) | node: $(node --version)"
-          [ "$(uname -m)" = "x86_64" ] && echo "::warning::Rosetta x64 shell — esbuild arch mismatch risk" || true
-
-      - name: Set sudo-free pnpm prefix (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          pnpm config set global-bin-dir ~/.local/bin
-          mkdir -p ~/.local/bin
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          node-version: 24
+          check-latest: true
+          cache: pnpm
 
       - name: Install dependencies
-        run: pnpm install
+        run: pnpm install --frozen-lockfile
 
       - name: Build UI
         run: pnpm run build:ui
 
       - name: Full test suite
         run: pnpm test
-
-      - name: Watchdog tests
-        run: pnpm run test:watchdog
-
-      - name: Coverage
-        run: pnpm run test:coverage
-
-      - name: Upload coverage
-        if: matrix.os == 'ubuntu-latest'
-        uses: actions/upload-artifact@v4
-        with:
-          name: coverage-report
-          path: coverage/
-          retention-days: 7

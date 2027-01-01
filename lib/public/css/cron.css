@@ -1,133 +1,96 @@
-.app-content-pane.cron-pane {
-  padding: 24px 32px 12px;
-  overflow: hidden;
+.ac-pane-shell--wide .ac-pane-header-content,
+.ac-pane-shell--wide .ac-pane-body-content {
+  max-width: var(--layout-content-max);
 }
 
-.cron-tab-shell {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
+.schedules-panes {
+  display: grid;
+  grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
 }
 
-.cron-tab-header {
-  padding: 0 0 16px;
-}
-
-.cron-tab-header-content {
-  width: 100%;
-  max-width: 672px;
-  margin-left: auto;
-  margin-right: auto;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.cron-tab-main {
-  flex: 1;
-  min-height: 0;
+.schedules-list-pane {
+  position: sticky;
+  top: 0;
+  max-height: calc(100vh - 180px);
   overflow-y: auto;
-  overflow-x: hidden;
+  min-width: 0;
 }
 
-.cron-tab-main-content {
-  width: 100%;
-  max-width: 672px;
-  margin-left: auto;
-  margin-right: auto;
-  padding: 0 0 24px;
-  min-height: 100%;
+.schedules-detail-pane {
+  min-width: 0;
 }
 
-.cron-tab-main-content .cron-detail-content {
-  padding-top: 8px;
-}
-
-@media (max-width: 768px) {
-  .app-content-pane.cron-pane {
-    padding: 0 14px 12px;
-  }
-
-  .cron-tab-header {
-    padding: 0 0 12px;
-  }
-}
-
-.cron-tab-selector-shell {
-  position: relative;
-  width: min(100%, 320px);
-}
-
-.cron-tab-selector-toggle {
-  width: 100%;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.015);
-  color: var(--text);
-  text-align: left;
+.schedules-back {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
   font: inherit;
-  padding: 8px 10px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.schedules-back:hover {
+  color: var(--text);
+}
+
+.cron-list-item-meta {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
 }
 
-.cron-tab-selector-toggle:hover {
-  border-color: rgba(148, 163, 184, 0.45);
-}
-
-.cron-tab-selector-toggle.is-open {
-  border-color: rgba(99, 235, 255, 0.55);
-  background: rgba(99, 235, 255, 0.08);
-}
-
-.cron-tab-selector-title {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--text);
-  white-space: nowrap;
+.cron-list-agent {
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.cron-tab-selector-caret {
-  color: var(--text-dim);
-  transition: transform 0.12s ease;
-}
+@media (max-width: 767px) {
+  .schedules-panes {
+    display: block;
+  }
 
-.cron-tab-selector-toggle.is-open .cron-tab-selector-caret {
-  transform: rotate(180deg);
-}
+  .schedules-list-pane {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
 
-.cron-tab-selector-dropdown {
-  position: absolute;
-  top: calc(100% + 8px);
-  left: 0;
-  width: min(100vw - 40px, 420px);
-  max-height: min(70vh, 620px);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg-sidebar);
-  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45);
-  overflow: hidden;
-  z-index: 8;
-}
+  /* List first, then the overview (scheduler status, calendar, recent
+     runs) below it; a job replaces both with its own view and Back. */
+  .schedules-panes[data-view="detail"] .schedules-list-pane {
+    display: none;
+  }
 
-.cron-tab-selector-dropdown .cron-list-panel-inner {
-  padding: 0 10px 10px;
-  max-height: min(70vh, 620px);
-  overflow-y: auto;
+  .schedules-panes[data-view="list"] .schedules-detail-pane {
+    margin-top: var(--space-6);
+  }
+
+  .schedules-back {
+    display: inline-flex;
+  }
+
+  .cron-list-item {
+    min-height: 44px;
+  }
 }
 
 .cron-list-sticky-search {
   position: sticky;
   top: 0;
   z-index: 2;
-  padding: 10px 0 8px;
-  background: var(--bg-sidebar);
+  padding: 0 0 8px;
+  background: var(--bg-content);
 }
 
 .cron-list-search-input {
@@ -150,11 +113,6 @@
 .cron-list-search-input:focus {
   border-color: rgba(99, 235, 255, 0.45);
   box-shadow: 0 0 0 1px rgba(99, 235, 255, 0.18);
-}
-
-.cron-list-separator {
-  border-top: 1px solid var(--border);
-  margin: 8px 2px;
 }
 
 .cron-list-items {
@@ -181,7 +139,7 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-dim);
-  background: var(--bg-sidebar);
+  background: var(--bg-content);
   padding: 4px 2px;
 }
 
@@ -225,19 +183,6 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-}
-
-.cron-list-status-inline {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: 0 0 auto;
-}
-
-.cron-list-last-run {
-  font-size: 11px;
-  color: var(--text-muted);
-  line-height: 1;
 }
 
 .cron-list-item-title {
@@ -352,7 +297,7 @@
   border: 1px solid var(--border);
   border-radius: 10px;
   overflow: auto;
-  background: var(--bg-surface);
+  background: var(--bg-sidebar);
 }
 
 .cron-calendar-grid-header,
@@ -587,7 +532,7 @@
 
 .cron-calendar-compact-time {
   font-size: 10px;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   opacity: 0.72;
   white-space: nowrap;
 }
@@ -604,113 +549,34 @@
   text-align: right;
 }
 
-.cron-runs-trend-bars {
-  display: grid;
-  grid-template-columns: repeat(var(--cron-runs-trend-columns, 7), minmax(0, 1fr));
-  gap: 4px;
-  align-items: end;
+/* Light theme: the tier text colours above are pale tints for the dark
+   theme and fall far below 4.5:1 on a light card. */
+[data-theme="light"] .cron-calendar-slot-tier-low {
+  color: var(--tone-accent);
 }
 
-.cron-runs-trend-col {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  width: 100%;
-  cursor: pointer;
-  transition: opacity 140ms ease, transform 140ms ease;
+[data-theme="light"] .cron-calendar-slot-tier-unknown,
+[data-theme="light"] .cron-calendar-slot-tier-disabled {
+  color: var(--text-muted);
 }
 
-.cron-runs-trend-col.is-dimmed {
-  opacity: 0.35;
+[data-theme="light"] .cron-calendar-slot-tier-medium {
+  color: #1e40af;
 }
 
-.cron-runs-trend-col.is-selected .cron-runs-trend-track {
-  border-color: rgba(148, 163, 184, 0.55);
-  box-shadow: 0 0 0 1px rgba(148, 163, 184, 0.2);
+[data-theme="light"] .cron-calendar-slot-tier-high {
+  color: var(--tone-warn);
 }
 
-.cron-runs-trend-col:focus-visible {
-  outline: none;
+[data-theme="light"] .cron-calendar-slot-tier-very-high {
+  color: var(--tone-bad);
 }
 
-.cron-runs-trend-col:focus-visible .cron-runs-trend-track {
-  border-color: rgba(148, 163, 184, 0.65);
-  box-shadow: 0 0 0 1px rgba(148, 163, 184, 0.24);
+[data-theme="light"] .cron-calendar-compact-time {
+  opacity: 1;
 }
 
-.cron-runs-trend-track {
-  width: 100%;
-  height: 120px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.16);
-  overflow: hidden;
-  display: flex;
-  align-items: flex-end;
-}
-
-.cron-runs-trend-bar {
-  width: 100%;
-  min-height: 2px;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-}
-
-.cron-runs-trend-segment-ok {
-  background: rgba(34, 255, 170, 0.82);
-  box-shadow: inset 0 0 0 1px rgba(34, 255, 170, 0.28), 0 0 8px rgba(34, 255, 170, 0.24);
-}
-
-.cron-runs-trend-segment-error {
-  background: rgba(255, 74, 138, 0.84);
-  box-shadow: inset 0 0 0 1px rgba(255, 74, 138, 0.32), 0 0 8px rgba(255, 74, 138, 0.24);
-}
-
-.cron-runs-trend-segment-skipped {
-  background: rgba(255, 214, 64, 0.82);
-  box-shadow: inset 0 0 0 1px rgba(255, 214, 64, 0.28), 0 0 8px rgba(255, 214, 64, 0.22);
-}
-
-.cron-runs-trend-label {
-  font-size: 10px;
-  color: var(--text-dim);
-  min-height: 12px;
-}
-
-.cron-runs-trend-legend {
-  margin-top: 2px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.cron-runs-trend-legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 10px;
-  color: var(--text-dim);
-}
-
-.cron-runs-trend-legend-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-}
-
-.cron-runs-trend-legend-dot.is-ok {
-  background: rgba(34, 255, 170, 0.98);
-  box-shadow: 0 0 8px rgba(34, 255, 170, 0.6);
-}
-
-.cron-runs-trend-legend-dot.is-error {
-  background: rgba(255, 74, 138, 0.98);
-  box-shadow: 0 0 8px rgba(255, 74, 138, 0.58);
-}
-
-.cron-runs-trend-legend-dot.is-skipped {
-  background: rgba(255, 214, 64, 0.98);
-  box-shadow: 0 0 8px rgba(255, 214, 64, 0.5);
+.cron-list-next-run {
+  font-family: var(--font-mono);
+  white-space: nowrap;
 }

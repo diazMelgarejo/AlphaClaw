@@ -1,6 +1,6 @@
 {
   "name": "@diazmelgarejo/alphaclaw",
-  "version": "0.9.39-9",
+  "version": "0.11.453-beta.6",
   "publishConfig": {
     "access": "public"
   },
@@ -19,22 +19,36 @@
   },
   "files": [
     "bin/",
-    "lib/"
+    "lib/",
+    "scripts/peer-mailbox-client.mjs"
   ],
   "scripts": {
     "start": "node bin/alphaclaw.js start",
     "build:ui": "node scripts/build-ui.mjs",
     "test": "vitest run",
+    "test:live": "OPENCLAW_LIVE_E2E=1 vitest run tests/live --no-file-parallelism",
+    "test:container": "OPENCLAW_CONTAINER_E2E=1 vitest run tests/container --no-file-parallelism",
+    "test:ui:reliability": "node tests/browser/reliability-ui-smoke.mjs",
+    "test:ui:time": "tests/browser/time-format-smoke.sh",
+    "test:ui:claude-code": "tests/browser/claude-code-launcher-smoke.sh",
+    "test:ui:secret-drop": "npm run build:ui && node tests/browser/secret-drop-page-smoke.mjs",
+    "test:live:claude-code": "OPENCLAW_LIVE_E2E=1 CLAUDE_CODE_LIVE_FIRE=1 vitest run tests/live/claude-code-fire.e2e.test.js --no-file-parallelism",
+    "test:live:control-ui": "OPENCLAW_LIVE_E2E=1 vitest run tests/live/control-ui-styles.e2e.test.js --no-file-parallelism",
     "test:watch": "vitest",
-    "test:watchdog": "vitest run tests/server/watchdog.test.js tests/server/watchdog-db.test.js tests/server/routes-watchdog.test.js",
+    "test:watchdog": "vitest run tests/server/watchdog.test.js tests/server/watchdog-db.test.js tests/server/routes-watchdog.test.js tests/server/watchdog-phase.test.js tests/server/watchdog-status-fields.test.js tests/server/watchdog-incidents.test.js tests/server/routes-watchdog-incidents.test.js tests/server/watchdog-overseer.test.js tests/server/routes-watchdog-overseer.test.js tests/server/gateway-memory-monitor.test.js tests/server/watchdog-memory.test.js tests/server/routes-watchdog-memory.test.js tests/server/machine-summary.test.js tests/server/e2e-memory-leak.test.js",
     "test:coverage": "vitest run --coverage",
     "preinstall": "node lib/scripts/check-node-runtime.js",
-    "prepack": "npm run build:ui"
+    "prepack": "npm run build:ui",
+    "prepare": "npm run build:ui"
   },
   "dependencies": {
-    "express": "^5.2.1",
-    "http-proxy": "^1.18.1",
-    "openclaw": "2026.11.12",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "compression": "^1.8.2",
+    "express": "^4.22.3",
+    "http-proxy-3": "1.20.10",
+    "lil-http-terminator": "1.2.3",
+    "openclaw": "2026.12.21",
+    "tar": "8.0.5",
     "ws": "^8.19.0"
   },
   "devDependencies": {
@@ -45,16 +59,24 @@
     "esbuild": "^0.25.9",
     "htm": "^3.1.1",
     "marked": "^16.4.1",
+    "playwright": "^1.55.0",
     "preact": "^10.27.2",
+    "qrcode-generator": "^2.0.4",
     "supertest": "^7.2.2",
     "tailwindcss": "^3.4.17",
     "vitest": "^4.0.18",
     "wouter-preact": "^3.7.1"
   },
-  "packageManager": "pnpm@10.26.0",
-  "engines": {
-    "node": ">=24.22.1 <25 || >=26.12.1"
+  "overrides": {
+    "brace-expansion@5": "^5.0.12",
+    "hono@4": "^4.13.16",
+    "@hono/node-server@2": "^2.1.6",
+    "cross-spawn@7": "^7.1.0"
   },
+  "engines": {
+    "node": ">=24.24.0 <25 || >=26.12.1"
+  },
+  "packageManager": "pnpm@10.26.0",
   "optionalDependencies": {
     "@esbuild/darwin-arm64": "0.25.x",
     "@esbuild/darwin-x64": "0.25.x"

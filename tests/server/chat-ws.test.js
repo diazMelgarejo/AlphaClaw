@@ -50,7 +50,6 @@ describe("server/chat-ws", () => {
       connectParams: null,
       headers: null,
       historyParams: null,
-      cronRunsParams: null,
     };
     gatewayServer = new WebSocketServer({ host: "127.0.0.1", port: 0 });
     await waitForListening(gatewayServer);
@@ -83,18 +82,6 @@ describe("server/chat-ws", () => {
               payload: { messages: [] },
             }),
           );
-          return;
-        }
-        if (frame.method === "cron.runs") {
-          captured.cronRunsParams = frame.params;
-          socket.send(
-            JSON.stringify({
-              type: "res",
-              id: frame.id,
-              ok: true,
-              payload: { entries: [], total: 0 },
-            }),
-          );
         }
       });
     });
@@ -112,14 +99,13 @@ describe("server/chat-ws", () => {
     });
 
     const history = await service.fetchHistory("agent:main:main");
-    const cronRuns = await service.requestGateway("cron.runs", {
-      scope: "job",
-      jobId: "job-a",
-      limit: 20,
-    });
 
-    expect(history).toEqual({ messages: [], rawHistory: { messages: [] } });
-    expect(cronRuns).toEqual({ entries: [], total: 0 });
+    expect(history).toEqual({
+      messages: [],
+      rawHistory: { messages: [] },
+      markers: [],
+      truncated: false,
+    });
     expect(captured.headers.origin).toBeUndefined();
     expect(captured.connectParams).toMatchObject({
       client: {
@@ -134,12 +120,69 @@ describe("server/chat-ws", () => {
     );
     expect(captured.historyParams).toEqual({
       sessionKey: "agent:main:main",
-      limit: 200,
+      limit: 201,
     });
-    expect(captured.cronRunsParams).toEqual({
-      scope: "job",
-      jobId: "job-a",
-      limit: 20,
+  });
+
+  it("authenticates with the internal password when team mode has the gateway in trusted-proxy auth", async () => {
+    const originalGatewayPassword = process.env.OPENCLAW_GATEWAY_PASSWORD;
+    const captured = { connectParams: null };
+    gatewayServer = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+    await waitForListening(gatewayServer);
+
+    gatewayServer.on("connection", (socket) => {
+      gatewaySocket = socket;
+      socket.send(JSON.stringify({ type: "event", event: "connect.challenge" }));
+      socket.on("message", (rawData) => {
+        const frame = JSON.parse(String(rawData || ""));
+        if (frame.method === "connect") {
+          captured.connectParams = frame.params;
+          socket.send(
+            JSON.stringify({
+              type: "res",
+              id: frame.id,
+              ok: true,
+              payload: { type: "hello-ok" },
+            }),
+          );
+          return;
+        }
+        socket.send(
+          JSON.stringify({
+            type: "res",
+            id: frame.id,
+            ok: true,
+            payload: { messages: [] },
+          }),
+        );
+      });
     });
+
+    fs.writeFileSync(
+      path.join(tempDir, "openclaw.json"),
+      JSON.stringify({ gateway: { auth: { mode: "trusted-proxy" } } }),
+    );
+    // enableTeamMode derives the internal password from the previous shared
+    // token, so the token env var still holds the right secret here.
+    process.env.OPENCLAW_GATEWAY_TOKEN = "bridge-token";
+    delete process.env.OPENCLAW_GATEWAY_PASSWORD;
+
+    try {
+      const service = createChatWsService({
+        fs,
+        openclawDir: tempDir,
+        getGatewayPort: () => gatewayServer.address().port,
+      });
+
+      await service.fetchHistory("agent:main:main");
+
+      expect(captured.connectParams.auth).toEqual({ password: "bridge-token" });
+    } finally {
+      if (originalGatewayPassword === undefined) {
+        delete process.env.OPENCLAW_GATEWAY_PASSWORD;
+      } else {
+        process.env.OPENCLAW_GATEWAY_PASSWORD = originalGatewayPassword;
+      }
+    }
   });
 });

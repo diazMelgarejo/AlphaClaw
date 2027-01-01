@@ -6,6 +6,17 @@
 !workspace/**
 workspace/.openclaw/
 workspace/.openclaw/**
+# Never sync trace archiving state or keyed HMAC secret files anywhere in the repo.
+trace-state/
+**/trace-state/
+.echo-hmac-key
+.echo-hmac-key.*
+**/.echo-hmac-key
+**/.echo-hmac-key.*
+.trace-key
+.trace-key.*
+**/.trace-key
+**/.trace-key.*
 !gogcli/
 gogcli/*
 !gogcli/state.json
@@ -13,12 +24,19 @@ db/
 db/**
 !skills/
 !skills/**
+# Generated agent-admin skill: regenerated at boot and renders (masked) admin
+# identities — syncing adds no durability and would commit PII to the repo.
+skills/alphaclaw-admin/
 !hooks/
 !hooks/transforms/
 !hooks/transforms/**
 !cron/
 !cron/jobs.json
-# OpenClaw 2026.4.20+: runtime execution state (job definitions stay in cron/jobs.json).
+# OpenClaw keeps cron jobs and their run state in its SQLite state database,
+# so they are not in this repo; the names here cover files older versions left.
 cron/jobs-state.json
 !openclaw.json
+# AlphaClaw's own prefs (feature flags, release-channel selection, team mode):
+# git-synced so flags survive restore-from-git (README parity).
+!alphaclaw.json
 !.gitignore

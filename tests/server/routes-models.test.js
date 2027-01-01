@@ -18,11 +18,11 @@ const flushPromises = async () => {
   await Promise.resolve();
 };
 
-const createdTempRoots = [];
-
 const createModelDeps = () => {
   const deps = {
     shellCmd: vi.fn(),
+    execFileCmd: vi.fn(),
+    gitSync: vi.fn(async () => null),
     gatewayEnv: vi.fn(() => ({ OPENCLAW_GATEWAY_TOKEN: "token" })),
     parseJsonFromNoisyOutput: vi.fn(() => ({})),
     normalizeOnboardingModels: vi.fn(() => []),
@@ -54,16 +54,25 @@ const createModelDeps = () => {
   return deps;
 };
 
+// Every createApp() call mints a temp root; without cleanup a full run leaks
+// one directory per test into os.tmpdir() (upstream #123/#71).
+const kTempDirs = [];
+afterEach(() => {
+  while (kTempDirs.length) {
+    fs.rmSync(kTempDirs.pop(), { recursive: true, force: true });
+  }
+});
+
 const createApp = (deps) => {
   const app = express();
   app.use(express.json());
   const tempRoot = fs.mkdtempSync(
     path.join(os.tmpdir(), "alphaclaw-routes-models-"),
   );
-  createdTempRoots.push(tempRoot);
+  kTempDirs.push(tempRoot);
   const modelCatalogCache = createModelCatalogCache({
     cachePath: path.join(tempRoot, "cache", "model-catalog.json"),
-    shellCmd: deps.shellCmd,
+    execFileCmd: deps.execFileCmd,
     gatewayEnv: deps.gatewayEnv,
     parseJsonFromNoisyOutput: deps.parseJsonFromNoisyOutput,
     normalizeOnboardingModels: deps.normalizeOnboardingModels,
@@ -79,31 +88,71 @@ const createApp = (deps) => {
 };
 
 describe("server/routes/models", () => {
-  afterEach(() => {
-    for (const dir of createdTempRoots.splice(0)) {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
+  it.each(["profile", "delete", "config"])("awaits the gateway auth refresh after a %s mutation", async (operation) => {
+    const deps = createModelDeps();
+    let finish;
+    deps.authProfiles.refreshGatewayAuth = vi.fn(() => new Promise((resolve) => { finish = resolve; }));
+    deps.authProfiles.removeProfile.mockReturnValue(true);
+    const app = createApp(deps);
+    const pending = operation === "profile"
+      ? request(app).put("/api/models/auth/openai:default").send({ type: "api_key", provider: "openai", key: "synthetic" })
+      : operation === "delete" ? request(app).delete("/api/models/auth/openai:default")
+      : request(app).put("/api/models/config").send({ configuredModels: {} });
+    let settled = false;
+    const response = pending.then((res) => { settled = true; return res; });
+    await vi.waitFor(() => expect(deps.authProfiles.refreshGatewayAuth).toHaveBeenCalledOnce());
+    expect(settled).toBe(false);
+    finish({ authRuntimeRefreshed: false, restartRequired: true, warning: "Saved; restart required" });
+    const result = await response;
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({ ok: true, authRuntimeRefreshed: false, restartRequired: true });
   });
 
-  it("passes the selected agent scope through model reads and writes", async () => {
+  it("passes the selected agent through model reads and writes", async () => {
     const deps = createModelDeps();
     const app = createApp(deps);
     const read = await request(app).get("/api/models/config?agentId=wolf");
     expect(read.status).toBe(200);
     expect(deps.authProfiles.getModelConfig).toHaveBeenCalledWith("wolf");
-    const write = await request(app).put("/api/models/config?agentId=wolf").send({
-      primary: "openai/gpt-6.1-sol",
-      configuredModels: { "openai/gpt-6.1-sol": {} },
-    });
+    const write = await request(app)
+      .put("/api/models/config?agentId=wolf")
+      .send({ primary: "openai/gpt-6.1-sol" });
     expect(write.status).toBe(200);
-    expect(deps.authProfiles.setModelConfig).toHaveBeenCalledWith({
-      primary: "openai/gpt-6.1-sol",
-      configuredModels: { "openai/gpt-6.1-sol": {} },
-    }, "wolf");
+    expect(deps.authProfiles.setModelConfig).toHaveBeenCalledWith(
+      { primary: "openai/gpt-6.1-sol", configuredModels: undefined },
+      "wolf",
+    );
   });
+
+  it("POST /api/models/refresh starts a catalog load even when the cache is fresh", async () => {
+    const deps = createModelDeps();
+    deps.execFileCmd.mockResolvedValue("noise");
+    deps.parseJsonFromNoisyOutput.mockReturnValue({
+      models: [{ key: "openai/gpt-6-astra", name: "GPT-6 Astra" }],
+    });
+    deps.normalizeOnboardingModels.mockReturnValue([
+      { key: "openai/gpt-6-astra", provider: "openai", label: "GPT-6 Astra" },
+    ]);
+    const app = createApp(deps);
+
+    await request(app).get("/api/models");
+    await flushPromises();
+    const fresh = await request(app).get("/api/models");
+    expect(fresh.body).toEqual(expect.objectContaining({ source: "openclaw", stale: false }));
+    expect(deps.execFileCmd).toHaveBeenCalledTimes(1);
+
+    const res = await request(app).post("/api/models/refresh");
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(
+      expect.objectContaining({ ok: true, source: "cache", stale: true, refreshing: true }),
+    );
+    await vi.waitFor(() => expect(deps.execFileCmd).toHaveBeenCalledTimes(2));
+  });
+
   it("bootstraps with the bundled catalog, then returns normalized models from openclaw output", async () => {
     const deps = createModelDeps();
-    deps.shellCmd.mockResolvedValue("noise");
+    deps.execFileCmd.mockResolvedValue("noise");
     deps.parseJsonFromNoisyOutput.mockReturnValue({
       models: [{ key: "openai/gpt-5.1-codex", name: "GPT" }],
     });
@@ -123,10 +172,11 @@ describe("server/routes/models", () => {
       refreshing: true,
       models: kFallbackOnboardingModels,
     });
-    expect(deps.shellCmd).toHaveBeenCalledWith("openclaw models list --all --json", {
+    expect(deps.execFileCmd).toHaveBeenCalledWith("openclaw", ["models", "list", "--all", "--json"], expect.objectContaining({
       env: { OPENCLAW_GATEWAY_TOKEN: "token" },
-      timeout: kModelCatalogLoadTimeoutMs,
-    });
+      timeoutMs: kModelCatalogLoadTimeoutMs,
+      processGroup: true,
+    }));
 
     await flushPromises();
 
@@ -147,7 +197,7 @@ describe("server/routes/models", () => {
 
   it("serves the bundled catalog while a dynamic refresh resolves empty", async () => {
     const deps = createModelDeps();
-    deps.shellCmd.mockResolvedValue("{}");
+    deps.execFileCmd.mockResolvedValue("{}");
     deps.parseJsonFromNoisyOutput.mockReturnValue({ models: [] });
     deps.normalizeOnboardingModels.mockReturnValue([]);
     const app = createApp(deps);
@@ -167,7 +217,7 @@ describe("server/routes/models", () => {
 
   it("serves the bundled catalog when the dynamic refresh command throws", async () => {
     const deps = createModelDeps();
-    deps.shellCmd.mockRejectedValue(new Error("boom"));
+    deps.execFileCmd.mockRejectedValue(new Error("boom"));
     const app = createApp(deps);
 
     const res = await request(app).get("/api/models");
@@ -199,7 +249,7 @@ describe("server/routes/models", () => {
       refreshing: false,
       models: kFallbackOnboardingModels,
     });
-    expect(deps.shellCmd).not.toHaveBeenCalled();
+    expect(deps.execFileCmd).not.toHaveBeenCalled();
   });
 
   it("returns thinking options for a model key on GET /api/models/thinking-options", async () => {
@@ -279,12 +329,12 @@ describe("server/routes/models", () => {
 
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ ok: false, error: "Missing modelKey" });
-    expect(deps.shellCmd).not.toHaveBeenCalled();
+    expect(deps.execFileCmd).not.toHaveBeenCalled();
   });
 
-  it("sets model when modelKey is valid", async () => {
+  it("sets model when modelKey is valid (argv form, no shell)", async () => {
     const deps = createModelDeps();
-    deps.shellCmd.mockResolvedValue("");
+    deps.execFileCmd.mockResolvedValue("");
     const app = createApp(deps);
 
     const res = await request(app)
@@ -293,12 +343,50 @@ describe("server/routes/models", () => {
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ ok: true });
-    expect(deps.shellCmd).toHaveBeenCalledWith(
-      'openclaw models set "openai/gpt-5.1-codex"',
+    expect(deps.execFileCmd).toHaveBeenCalledWith(
+      "openclaw",
+      ["models", "set", "--", "openai/gpt-5.1-codex"],
       {
         env: { OPENCLAW_GATEWAY_TOKEN: "token" },
         timeout: 30000,
       },
+    );
+  });
+
+  it("passes a nested provider/vendor/model id through unharmed (allow-legit)", async () => {
+    const deps = createModelDeps();
+    deps.execFileCmd.mockResolvedValue("");
+    const app = createApp(deps);
+
+    const res = await request(app)
+      .post("/api/models/set")
+      .send({ modelKey: "openrouter/vendor/model" });
+
+    expect(res.status).toBe(200);
+    expect(deps.execFileCmd).toHaveBeenCalledWith(
+      "openclaw",
+      ["models", "set", "--", "openrouter/vendor/model"],
+      expect.any(Object),
+    );
+  });
+
+  it("never shell-interprets an injection payload in modelKey (C1)", async () => {
+    const deps = createModelDeps();
+    deps.execFileCmd.mockResolvedValue("");
+    const app = createApp(deps);
+
+    const payload = "a/b$(touch /tmp/pwn)";
+    const res = await request(app)
+      .post("/api/models/set")
+      .send({ modelKey: payload });
+
+    // The payload is passed as a single inert argv element — never through /bin/sh.
+    expect(res.status).toBe(200);
+    expect(deps.shellCmd).not.toHaveBeenCalled();
+    expect(deps.execFileCmd).toHaveBeenCalledWith(
+      "openclaw",
+      ["models", "set", "--", payload],
+      expect.any(Object),
     );
   });
 
@@ -325,10 +413,10 @@ describe("server/routes/models", () => {
     expect(deps.authProfiles.syncConfigAuthReferencesForAgent).toHaveBeenCalledWith(
       undefined,
     );
-    expect(deps.shellCmd).toHaveBeenCalledWith(
-      'alphaclaw git-sync -m "models: update config" -f "openclaw.json"',
-      { timeout: 30000 },
-    );
+    expect(deps.gitSync).toHaveBeenCalledWith({
+      message: "models: update config",
+      file: "openclaw.json",
+    });
   });
 
   it("prefills default api-key auth profiles from env vars on GET /api/models/config", async () => {
@@ -449,5 +537,149 @@ describe("server/routes/models", () => {
       "AI-live-123",
       undefined,
     );
+  });
+});
+
+describe("server/routes/models auth-store reads and writes", () => {
+  it("PUT /api/models/config orders every auth-store write before the openclaw.json model write", async () => {
+    const deps = createModelDeps();
+    const order = [];
+    deps.authProfiles.upsertProfile.mockImplementation(() => order.push("upsertProfile"));
+    deps.authProfiles.setAuthOrder.mockImplementation(() => order.push("setAuthOrder"));
+    deps.authProfiles.setModelConfig.mockImplementation(() => order.push("setModelConfig"));
+    deps.authProfiles.syncConfigAuthReferencesForAgent.mockImplementation(() =>
+      order.push("syncConfigAuthReferencesForAgent"),
+    );
+    const app = createApp(deps);
+    const res = await request(app)
+      .put("/api/models/config")
+      .send({
+        primary: "openai/gpt-5.1-codex",
+        profiles: [{ id: "openai:default", type: "api_key", provider: "openai", key: "sk-1" }],
+        authOrder: { openai: ["openai:default"] },
+      });
+    expect(res.status).toBe(200);
+    expect(order).toEqual([
+      "upsertProfile",
+      "setAuthOrder",
+      "setModelConfig",
+      "syncConfigAuthReferencesForAgent",
+    ]);
+  });
+
+  // R8: an unreadable store's lenient read is the "unavailable" marker; the
+  // routes carry it additively so configured credentials read as
+  // unavailable, never as removed.
+  it("GET /api/models/config and /api/models/auth carry unavailable:true + reason while the store is unavailable, and omit them otherwise", async () => {
+    const deps = createModelDeps();
+    deps.authProfiles.loadAuthStore.mockReturnValue({
+      version: 1,
+      profiles: {},
+      unavailable: true,
+      reason: "AUTH_STORE_UNREADABLE",
+    });
+    const app = createApp(deps);
+
+    const config = await request(app).get("/api/models/config");
+    expect(config.status).toBe(200);
+    expect(config.body).toEqual(
+      expect.objectContaining({ ok: true, authProfiles: [], authOrder: {}, unavailable: true, reason: "AUTH_STORE_UNREADABLE" }),
+    );
+    const auth = await request(app).get("/api/models/auth");
+    expect(auth.status).toBe(200);
+    expect(auth.body).toEqual({
+      ok: true,
+      profiles: [],
+      order: {},
+      unavailable: true,
+      reason: "AUTH_STORE_UNREADABLE",
+    });
+
+    deps.authProfiles.loadAuthStore.mockReturnValue({ version: 1, profiles: {}, order: {} });
+    const available = await request(app).get("/api/models/auth");
+    expect(available.body).toEqual({ ok: true, profiles: [], order: {} });
+    expect(available.body.unavailable).toBeUndefined();
+  });
+
+  it("marks a gateway restart when a save sets or replaces an AlphaClaw-owned provider key, and only then", async () => {
+    const deps = createModelDeps();
+    deps.authProfiles.getEnvVarForApiKeyProvider.mockImplementation((provider) =>
+      ({ particle: "PARTICLE_API_KEY", openai: "OPENAI_API_KEY" })[provider] || "",
+    );
+    deps.restartRequiredState = { markRequired: vi.fn(), hasReason: vi.fn(() => false) };
+    const app = createApp(deps);
+
+    const openai = await request(app).put("/api/models/auth/openai:default").send({ type: "api_key", provider: "openai", key: "sk-routes-1" });
+    expect(openai.status).toBe(200);
+    expect(deps.restartRequiredState.markRequired).not.toHaveBeenCalledWith("env_vars_changed");
+
+    const particle = await request(app).put("/api/models/auth/particle:default").send({ type: "api_key", provider: "particle", key: "pai-routes-1" });
+    expect(particle.status).toBe(200);
+    expect(deps.writeEnvFile).toHaveBeenLastCalledWith(expect.arrayContaining([{ key: "PARTICLE_API_KEY", value: "pai-routes-1" }]));
+    expect(deps.restartRequiredState.markRequired).toHaveBeenCalledWith("env_vars_changed");
+
+    deps.restartRequiredState.markRequired.mockClear();
+    deps.readEnvFile.mockReturnValue([{ key: "PARTICLE_API_KEY", value: "pai-routes-1" }]);
+    const unchanged = await request(app).put("/api/models/auth/particle:default").send({ type: "api_key", provider: "particle", key: "pai-routes-1" });
+    expect(unchanged.status).toBe(200);
+    expect(deps.restartRequiredState.markRequired).not.toHaveBeenCalledWith("env_vars_changed");
+  });
+
+  it("auth-store write failures map to 500", async () => {
+    const deps = createModelDeps();
+    deps.authProfiles.upsertProfile.mockImplementation(() => {
+      throw new Error("schema drift");
+    });
+    const app = createApp(deps);
+    const res = await request(app)
+      .put("/api/models/auth/openai:default")
+      .send({ type: "api_key", provider: "openai", key: "sk-1" });
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ ok: false, error: "schema drift" });
+  });
+
+  describe("model check (ALPH-47)", () => {
+    const lastRun = { checkedAt: "2026-10-26T15:00:00.000Z", probe: true, results: [], problems: 0 };
+    const makeModelCheck = () => ({
+      run: vi.fn(async () => lastRun),
+      getLastRun: vi.fn(() => lastRun),
+      isRunning: vi.fn(() => false),
+    });
+
+    it("GET returns the last run and recent failures; 503 without a check", async () => {
+      const deps = createModelDeps();
+      expect((await request(createApp(deps)).get("/api/models/check")).status).toBe(503);
+      deps.modelCheck = makeModelCheck();
+      deps.modelFailureWatch = { getState: () => ({ failures: [{ model: "fx/a" }] }) };
+      const res = await request(createApp(deps)).get("/api/models/check");
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ ok: true, running: false, lastRun, failures: [{ model: "fx/a" }] });
+    });
+
+    it("POST runs the check with the given refs and probe flag", async () => {
+      const deps = createModelDeps();
+      deps.modelCheck = makeModelCheck();
+      const app = createApp(deps);
+      const all = await request(app).post("/api/models/check").send({});
+      expect(all.status).toBe(200);
+      expect(all.body).toEqual({ ok: true, ...lastRun });
+      expect(deps.modelCheck.run).toHaveBeenLastCalledWith({ refs: null, probe: true });
+      await request(app).post("/api/models/check").send({ refs: [" meta/muse-wonder-1.0 "], probe: false });
+      expect(deps.modelCheck.run).toHaveBeenLastCalledWith({ refs: ["meta/muse-wonder-1.0"], probe: false });
+    });
+
+    it.each([
+      [{ probe: "yes" }],
+      [{ refs: "meta/x" }],
+      [{ refs: ["no-slash"] }],
+      [{ refs: ["a/b; rm -rf /"] }],
+      [{ refs: Array.from({ length: 51 }, (_, i) => `p/m${i}`) }],
+    ])("POST rejects %j with a 400", async (body) => {
+      const deps = createModelDeps();
+      deps.modelCheck = makeModelCheck();
+      const res = await request(createApp(deps)).post("/api/models/check").send(body);
+      expect(res.status).toBe(400);
+      expect(deps.modelCheck.run).not.toHaveBeenCalled();
+    });
   });
 });

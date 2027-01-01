@@ -4,6 +4,8 @@ const {
   resolveGitAskPassPath,
   resolveGitShimPath,
   prependGitShimDirToPath,
+  normalizeGitSyncFilePath,
+  validateGitSyncFilePath,
   resolveRealGitPath,
   shouldRefreshHourlyGitSyncScript,
 } = require("../../lib/cli/git-runtime");
@@ -25,16 +27,18 @@ describe("cli/git runtime helpers", () => {
   });
 
   it("resolves git helper paths from runtime environment", () => {
+    // No shared-tmp default anymore (H14): without an explicit override the
+    // resolver yields "" and boot uses writeGitAskpassScript()'s private
+    // mkdtemp dir instead of a predictable /tmp name.
     expect(
       resolveGitAskPassPath({
         env: { TMPDIR: "/runtime/tmp" },
-        tmpDir: "/fallback/tmp",
       }),
-    ).toBe(path.normalize("/runtime/tmp/alphaclaw-git-askpass.sh"));
+    ).toBe("");
+    expect(resolveGitAskPassPath({ env: {} })).toBe("");
     expect(
       resolveGitAskPassPath({
         env: { ALPHACLAW_GIT_ASKPASS_PATH: "/state/git-askpass" },
-        tmpDir: "/fallback/tmp",
       }),
     ).toBe("/state/git-askpass");
     expect(
@@ -119,6 +123,46 @@ describe("cli/git runtime helpers", () => {
     });
 
     expect(resolvedPath).toBe(path.resolve("/custom/git"));
+  });
+
+  it("normalizes git sync file paths", () => {
+    expect(normalizeGitSyncFilePath("")).toBe("");
+    expect(normalizeGitSyncFilePath("   ")).toBe("");
+    expect(normalizeGitSyncFilePath(" ./workspace\\notes.md ")).toBe(
+      "workspace/notes.md",
+    );
+    expect(normalizeGitSyncFilePath(".//nested/file.txt")).toBe(
+      "nested/file.txt",
+    );
+  });
+
+  it("validates git sync file paths stay within the workspace", () => {
+    expect(validateGitSyncFilePath("")).toEqual({ ok: true });
+    expect(validateGitSyncFilePath("notes/todo.md")).toEqual({ ok: true });
+    expect(validateGitSyncFilePath("/etc/passwd")).toEqual({
+      ok: false,
+      // Root-agnostic wording (#121): /data only exists on Docker installs.
+      error: "[alphaclaw] --file must stay within the managed .openclaw directory",
+    });
+    expect(validateGitSyncFilePath("../escape.md").ok).toBe(false);
+    expect(validateGitSyncFilePath("a/../../b.md").ok).toBe(false);
+  });
+
+  it("returns an empty string when no git candidates are executable", () => {
+    const resolvedPath = resolveRealGitPath({
+      shimPath: "/usr/local/bin/git",
+      execSyncImpl: () => {
+        throw new Error("which failed");
+      },
+      fsModule: {
+        constants: { X_OK: 1 },
+        accessSync: () => {
+          throw new Error("not executable");
+        },
+      },
+    });
+
+    expect(resolvedPath).toBe("");
   });
 
   it("refreshes the managed hourly sync script when it changes or is missing", () => {

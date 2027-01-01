@@ -1,20 +1,12 @@
 const express = require("express");
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
-const { DatabaseSync } = require("node:sqlite");
 const request = require("supertest");
 
-const { registerPairingRoutes } = require("../../lib/server/routes/pairings");
+const {
+  registerPairingRoutes,
+} = require("../../lib/server/routes/pairings");
 const { posixFs } = require("../helpers/posix-paths");
 
-const createApp = ({
-  clawCmd,
-  isOnboarded,
-  fsModule,
-  approveDevicePairingDirect,
-  openclawDir = "/tmp/openclaw",
-}) => {
+const createApp = ({ clawCmd, isOnboarded, fsModule, approveDevicePairingDirect }) => {
   const app = express();
   app.use(express.json());
   registerPairingRoutes({
@@ -22,7 +14,7 @@ const createApp = ({
     clawCmd,
     isOnboarded,
     fsModule: posixFs(fsModule),
-    openclawDir,
+    openclawDir: "/tmp/openclaw",
     approveDevicePairingDirect,
   });
   return app;
@@ -388,6 +380,43 @@ describe("server/routes/pairings", () => {
     expect(clawCmd).not.toHaveBeenCalled();
   });
 
+  it("rejects a pairing id, account id or device request id that starts with a dash (ALPH-71 L-14)", async () => {
+    const clawCmd = vi.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
+    const approveDevicePairingDirect = vi.fn();
+    const fsModule = {
+      existsSync: vi.fn(() => true),
+      mkdirSync: vi.fn(),
+      writeFileSync: vi.fn(),
+    };
+    const app = createApp({
+      clawCmd,
+      isOnboarded: () => true,
+      fsModule,
+      approveDevicePairingDirect,
+    });
+
+    const dashPairingId = await request(app)
+      .post("/api/pairings/--help/approve")
+      .send({ channel: "telegram" });
+    expect(dashPairingId.status).toBe(400);
+
+    const dashAccountId = await request(app)
+      .post("/api/pairings/ABCD1234/approve")
+      .send({ channel: "telegram", accountId: "-x" });
+    expect(dashAccountId.status).toBe(400);
+
+    const dashDeviceId = await request(app).post("/api/devices/--all/approve");
+    expect(dashDeviceId.status).toBe(400);
+
+    const innerDash = await request(app)
+      .post("/api/pairings/AB-CD/approve")
+      .send({ channel: "telegram", accountId: "acct-1" });
+    expect(innerDash.status).toBe(200);
+
+    expect(clawCmd).toHaveBeenCalledTimes(1);
+    expect(approveDevicePairingDirect).not.toHaveBeenCalled();
+  });
+
   it("rejects pairing and removes matching request from store", async () => {
     const clawCmd = vi.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
     const fsModule = {
@@ -430,55 +459,8 @@ describe("server/routes/pairings", () => {
         null,
         2,
       ),
+      { mode: 0o600 },
     );
-  });
-
-  it("rejects a pending pairing from OpenClaw SQLite state", async () => {
-    const openclawDir = fs.mkdtempSync(path.join(os.tmpdir(), "alphaclaw-pairing-route-"));
-    fs.mkdirSync(path.join(openclawDir, "state"), { recursive: true });
-    fs.writeFileSync(
-      path.join(openclawDir, "openclaw.json"),
-      JSON.stringify({ channels: { telegram: { enabled: true } } }),
-      "utf8",
-    );
-    const databasePath = path.join(openclawDir, "state", "openclaw.sqlite");
-    const db = new DatabaseSync(databasePath);
-    db.exec(`
-      CREATE TABLE channel_pairing_allow_entries (
-        channel_key TEXT NOT NULL, account_id TEXT NOT NULL, entry TEXT NOT NULL,
-        sort_order INTEGER NOT NULL, updated_at INTEGER NOT NULL
-      ) STRICT;
-      CREATE TABLE channel_pairing_requests (
-        channel_key TEXT NOT NULL, account_id TEXT NOT NULL, request_id TEXT NOT NULL,
-        code TEXT NOT NULL, created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL,
-        meta_json TEXT
-      ) STRICT;
-      INSERT INTO channel_pairing_requests VALUES (
-        'telegram', 'default', '1050628644', 'ABCD1234',
-        '2026-09-08T00:00:00.000Z', '2026-09-08T00:00:00.000Z', NULL
-      );
-    `);
-    db.close();
-    const app = createApp({
-      clawCmd: vi.fn(),
-      isOnboarded: () => true,
-      fsModule: fs,
-      openclawDir,
-    });
-
-    const res = await request(app).post("/api/pairings/ABCD1234/reject").send({
-      channel: "telegram",
-      accountId: "default",
-    });
-
-    expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ ok: true, removed: true });
-    const verifyDb = new DatabaseSync(databasePath, { readOnly: true });
-    expect(
-      verifyDb.prepare("SELECT COUNT(*) AS count FROM channel_pairing_requests").get()
-        .count,
-    ).toBe(0);
-    verifyDb.close();
   });
 
   it("returns not found when reject target does not exist", async () => {
@@ -762,5 +744,1070 @@ describe("server/routes/pairings", () => {
     });
     expect(clawCmd).not.toHaveBeenCalledWith("devices approve req-cli-2", { quiet: true });
     expect(fsModule.writeFileSync).not.toHaveBeenCalled();
+  });
+
+  it("serves pending pairings from cache while the cache is fresh", async () => {
+    const clawCmd = vi.fn(async (cmd) => {
+      if (cmd === "pairing list --channel telegram --json") {
+        return {
+          ok: true,
+          stdout: JSON.stringify({
+            requests: [{ id: "1", code: "CACHED11", meta: {} }],
+          }),
+          stderr: "",
+        };
+      }
+      return { ok: true, stdout: "{}", stderr: "" };
+    });
+    const fsModule = {
+      existsSync: vi.fn(() => true),
+      readFileSync: vi.fn((targetPath) => {
+        if (targetPath === "/tmp/openclaw/openclaw.json") {
+          return JSON.stringify({ channels: { telegram: { enabled: true } } });
+        }
+        throw new Error(`unexpected read: ${targetPath}`);
+      }),
+      mkdirSync: vi.fn(),
+      writeFileSync: vi.fn(),
+    };
+    const app = createApp({ clawCmd, isOnboarded: () => true, fsModule });
+
+    const first = await request(app).get("/api/pairings");
+    const callsAfterFirst = clawCmd.mock.calls.length;
+    const second = await request(app).get("/api/pairings");
+
+    expect(first.body.pending).toHaveLength(1);
+    expect(second.body.pending).toEqual(first.body.pending);
+    expect(clawCmd.mock.calls.length).toBe(callsAfterFirst);
+  });
+
+  it("uses store entries when the CLI produces no output at all", async () => {
+    const createdAt = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+    const clawCmd = vi.fn(async () => ({ ok: false, stdout: "", stderr: "" }));
+    const fsModule = {
+      existsSync: vi.fn(() => true),
+      readFileSync: vi.fn((targetPath) => {
+        if (targetPath === "/tmp/openclaw/openclaw.json") {
+          return JSON.stringify({ channels: { telegram: { enabled: true } } });
+        }
+        if (targetPath === "/tmp/openclaw/credentials/telegram-pairing.json") {
+          return JSON.stringify({
+            version: 1,
+            requests: [
+              { id: "1", code: "STORE111", createdAt, meta: { accountId: "tester" } },
+            ],
+          });
+        }
+        throw new Error(`unexpected read: ${targetPath}`);
+      }),
+      mkdirSync: vi.fn(),
+      writeFileSync: vi.fn(),
+    };
+    const app = createApp({ clawCmd, isOnboarded: () => true, fsModule });
+
+    const res = await request(app).get("/api/pairings");
+
+    expect(res.body.pending).toEqual([
+      {
+        id: "STORE111",
+        code: "STORE111",
+        channel: "telegram",
+        accountId: "tester",
+        requesterId: "1",
+        createdAt,
+      },
+    ]);
+  });
+
+  it("merges duplicate CLI and store entries, filling requester and timestamps", async () => {
+    const createdAt = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+    const clawCmd = vi.fn(async (cmd) => {
+      if (cmd === "pairing list --channel telegram --json") {
+        return {
+          ok: true,
+          stdout: JSON.stringify({
+            requests: [{ code: "DUPE1111", meta: { accountId: "tester" } }],
+          }),
+          stderr: "",
+        };
+      }
+      return { ok: true, stdout: "{}", stderr: "" };
+    });
+    const fsModule = {
+      existsSync: vi.fn(() => true),
+      readFileSync: vi.fn((targetPath) => {
+        if (targetPath === "/tmp/openclaw/openclaw.json") {
+          return JSON.stringify({ channels: { telegram: { enabled: true } } });
+        }
+        if (targetPath === "/tmp/openclaw/credentials/telegram-pairing.json") {
+          return JSON.stringify({
+            version: 1,
+            requests: [
+              {
+                id: "999",
+                code: "dupe1111",
+                createdAt,
+                meta: { accountId: "tester" },
+              },
+            ],
+          });
+        }
+        throw new Error(`unexpected read: ${targetPath}`);
+      }),
+      mkdirSync: vi.fn(),
+      writeFileSync: vi.fn(),
+    };
+    const app = createApp({ clawCmd, isOnboarded: () => true, fsModule });
+
+    const res = await request(app).get("/api/pairings");
+
+    expect(res.body.pending).toEqual([
+      {
+        id: "DUPE1111",
+        code: "DUPE1111",
+        channel: "telegram",
+        accountId: "tester",
+        requesterId: "999",
+        createdAt,
+      },
+    ]);
+  });
+
+  it("filters expired, malformed and code-less store entries", async () => {
+    const freshCreatedAt = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+    const expiredCreatedAt = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+    const clawCmd = vi.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
+    const fsModule = {
+      existsSync: vi.fn(() => true),
+      readFileSync: vi.fn((targetPath) => {
+        if (targetPath === "/tmp/openclaw/openclaw.json") {
+          return JSON.stringify({ channels: {} });
+        }
+        if (targetPath === "/tmp/openclaw/credentials/telegram-pairing.json") {
+          return JSON.stringify({
+            version: 1,
+            requests: [
+              { id: "1", pairingCode: "FRESH111", createdAt: freshCreatedAt },
+              { id: "2", code: "EXPIRED1", createdAt: expiredCreatedAt },
+              { id: "3", code: "NODATE11", createdAt: "not-a-date" },
+              { id: "4", createdAt: freshCreatedAt },
+            ],
+          });
+        }
+        throw new Error(`unexpected read: ${targetPath}`);
+      }),
+      mkdirSync: vi.fn(),
+      writeFileSync: vi.fn(),
+    };
+    const app = createApp({ clawCmd, isOnboarded: () => true, fsModule });
+
+    const res = await request(app).get("/api/pairings");
+
+    expect(res.body.pending).toEqual([
+      {
+        id: "FRESH111",
+        code: "FRESH111",
+        channel: "telegram",
+        accountId: "default",
+        requesterId: "1",
+        createdAt: freshCreatedAt,
+      },
+    ]);
+  });
+
+  it("parses CLI output that uses the pending list shape", async () => {
+    const clawCmd = vi.fn(async (cmd) => {
+      if (cmd === "pairing list --channel slack --json") {
+        return {
+          ok: true,
+          stdout: JSON.stringify({
+            pending: [{ requesterId: "55", pairingCode: "pend1234" }],
+          }),
+          stderr: "",
+        };
+      }
+      return { ok: true, stdout: "", stderr: "" };
+    });
+    const fsModule = {
+      existsSync: vi.fn(() => true),
+      readFileSync: vi.fn((targetPath) => {
+        if (targetPath === "/tmp/openclaw/openclaw.json") {
+          return JSON.stringify({ channels: { slack: { enabled: true } } });
+        }
+        throw new Error(`unexpected read: ${targetPath}`);
+      }),
+      mkdirSync: vi.fn(),
+      writeFileSync: vi.fn(),
+    };
+    const app = createApp({ clawCmd, isOnboarded: () => true, fsModule });
+
+    const res = await request(app).get("/api/pairings");
+
+    expect(res.body.pending).toEqual([
+      {
+        id: "PEND1234",
+        code: "PEND1234",
+        channel: "slack",
+        accountId: "default",
+        requesterId: "55",
+      },
+    ]);
+  });
+
+  it("falls back to store entries when CLI output is unparseable noise", async () => {
+    const createdAt = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+    const clawCmd = vi.fn(async () => ({
+      ok: true,
+      stdout: "no json here at all",
+      stderr: "",
+    }));
+    const fsModule = {
+      existsSync: vi.fn(() => true),
+      readFileSync: vi.fn((targetPath) => {
+        if (targetPath === "/tmp/openclaw/openclaw.json") {
+          return JSON.stringify({ channels: { telegram: { enabled: true } } });
+        }
+        if (targetPath === "/tmp/openclaw/credentials/telegram-pairing.json") {
+          return JSON.stringify({
+            version: 1,
+            requests: [{ id: "5", code: "NOISY111", createdAt, meta: {} }],
+          });
+        }
+        throw new Error(`unexpected read: ${targetPath}`);
+      }),
+      mkdirSync: vi.fn(),
+      writeFileSync: vi.fn(),
+    };
+    const app = createApp({ clawCmd, isOnboarded: () => true, fsModule });
+
+    const res = await request(app).get("/api/pairings");
+
+    expect(res.body.pending).toEqual([
+      {
+        id: "NOISY111",
+        code: "NOISY111",
+        channel: "telegram",
+        accountId: "default",
+        requesterId: "5",
+        createdAt,
+      },
+    ]);
+  });
+
+  it("drops CLI entries that have no pairing code", async () => {
+    const clawCmd = vi.fn(async (cmd) => {
+      if (cmd === "pairing list --channel telegram --json") {
+        return {
+          ok: true,
+          stdout: JSON.stringify({ requests: [{ id: "code-less" }] }),
+          stderr: "",
+        };
+      }
+      return { ok: true, stdout: "", stderr: "" };
+    });
+    const fsModule = {
+      existsSync: vi.fn(() => true),
+      readFileSync: vi.fn((targetPath) => {
+        if (targetPath === "/tmp/openclaw/openclaw.json") {
+          return JSON.stringify({ channels: { telegram: { enabled: true } } });
+        }
+        throw new Error(`unexpected read: ${targetPath}`);
+      }),
+      mkdirSync: vi.fn(),
+      writeFileSync: vi.fn(),
+    };
+    const app = createApp({ clawCmd, isOnboarded: () => true, fsModule });
+
+    const res = await request(app).get("/api/pairings");
+
+    expect(res.body.pending).toEqual([]);
+  });
+
+  it("keeps store entries without metadata when rejecting for an account", async () => {
+    const clawCmd = vi.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
+    const fsModule = {
+      existsSync: vi.fn(() => false),
+      mkdirSync: vi.fn(),
+      readFileSync: vi.fn((targetPath) => {
+        if (targetPath === "/tmp/openclaw/credentials/telegram-pairing.json") {
+          return JSON.stringify({
+            version: 1,
+            requests: [{ code: "ABCD1234" }],
+          });
+        }
+        throw new Error(`unexpected read: ${targetPath}`);
+      }),
+      writeFileSync: vi.fn(),
+    };
+    const app = createApp({ clawCmd, isOnboarded: () => true, fsModule });
+
+    const res = await request(app).post("/api/pairings/ABCD1234/reject").send({
+      channel: "telegram",
+      accountId: "tester",
+    });
+
+    expect(res.status).toBe(404);
+    expect(fsModule.writeFileSync).not.toHaveBeenCalled();
+  });
+
+  it("returns no pending devices when the CLI reports none", async () => {
+    const clawCmd = vi.fn(async () => ({ ok: true, stdout: "{}", stderr: "" }));
+    const fsModule = {
+      existsSync: vi.fn(() => true),
+      mkdirSync: vi.fn(),
+      writeFileSync: vi.fn(),
+    };
+    const app = createApp({ clawCmd, isOnboarded: () => true, fsModule });
+
+    const res = await request(app).get("/api/devices");
+
+    expect(res.body).toEqual({ pending: [], cliAutoApproveComplete: true });
+  });
+
+  it("approves without an account id using the positional command form", async () => {
+    const clawCmd = vi.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
+    const fsModule = {
+      existsSync: vi.fn(() => false),
+      mkdirSync: vi.fn(),
+      writeFileSync: vi.fn(),
+    };
+    const app = createApp({ clawCmd, isOnboarded: () => true, fsModule });
+
+    const res = await request(app)
+      .post("/api/pairings/ABCD1234/approve")
+      .send({ channel: "discord" });
+
+    expect(res.status).toBe(200);
+    expect(clawCmd).toHaveBeenCalledWith("pairing approve 'discord' 'ABCD1234'");
+  });
+
+  it("rejects a pairing without an account id by code alone", async () => {
+    const clawCmd = vi.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
+    const fsModule = {
+      existsSync: vi.fn(() => false),
+      mkdirSync: vi.fn(),
+      readFileSync: vi.fn((targetPath) => {
+        if (targetPath === "/tmp/openclaw/credentials/telegram-pairing.json") {
+          return JSON.stringify({
+            version: 1,
+            requests: [{ code: "ABCD1234", meta: { accountId: "tester" } }],
+          });
+        }
+        throw new Error(`unexpected read: ${targetPath}`);
+      }),
+      writeFileSync: vi.fn(),
+    };
+    const app = createApp({ clawCmd, isOnboarded: () => true, fsModule });
+
+    const res = await request(app)
+      .post("/api/pairings/abcd1234/reject")
+      .send({ channel: "telegram" });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ok: true, removed: true });
+    expect(fsModule.writeFileSync).toHaveBeenCalledWith(
+      "/tmp/openclaw/credentials/telegram-pairing.json",
+      JSON.stringify({ version: 1, requests: [] }, null, 2),
+      { mode: 0o600 },
+    );
+  });
+
+  it("returns 500 when rejecting fails to write the store", async () => {
+    const clawCmd = vi.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
+    const fsModule = {
+      existsSync: vi.fn(() => false),
+      mkdirSync: vi.fn(),
+      readFileSync: vi.fn(() =>
+        JSON.stringify({ version: 1, requests: [{ code: "ABCD1234" }] }),
+      ),
+      writeFileSync: vi.fn(() => {
+        throw new Error("disk full");
+      }),
+    };
+    const app = createApp({ clawCmd, isOnboarded: () => true, fsModule });
+
+    const res = await request(app)
+      .post("/api/pairings/ABCD1234/reject")
+      .send({ channel: "telegram" });
+
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ ok: false, error: "disk full" });
+  });
+
+  it("returns an empty device list before onboarding completes", async () => {
+    const clawCmd = vi.fn(async () => ({ ok: true, stdout: "{}", stderr: "" }));
+    const fsModule = {
+      existsSync: vi.fn(() => false),
+      mkdirSync: vi.fn(),
+      writeFileSync: vi.fn(),
+    };
+    const app = createApp({ clawCmd, isOnboarded: () => false, fsModule });
+
+    const res = await request(app).get("/api/devices");
+
+    expect(res.body).toEqual({ pending: [], cliAutoApproveComplete: false });
+    expect(clawCmd).not.toHaveBeenCalled();
+  });
+
+  it("serves the device list from cache while fresh", async () => {
+    const clawCmd = vi.fn(async () => ({
+      ok: true,
+      stdout: JSON.stringify({
+        pending: [{ requestId: "req-1", clientId: "openclaw-control-ui" }],
+      }),
+    }));
+    const fsModule = {
+      existsSync: vi.fn(() => true),
+      mkdirSync: vi.fn(),
+      writeFileSync: vi.fn(),
+    };
+    const app = createApp({ clawCmd, isOnboarded: () => true, fsModule });
+
+    const first = await request(app).get("/api/devices");
+    const second = await request(app).get("/api/devices");
+
+    expect(second.body).toEqual(first.body);
+    expect(clawCmd).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns an empty device list when the CLI fails", async () => {
+    const clawCmd = vi.fn(async () => ({ ok: false, stdout: "", stderr: "boom" }));
+    const fsModule = {
+      existsSync: vi.fn(() => true),
+      mkdirSync: vi.fn(),
+      writeFileSync: vi.fn(),
+    };
+    const app = createApp({ clawCmd, isOnboarded: () => true, fsModule });
+
+    const res = await request(app).get("/api/devices");
+
+    expect(res.body).toEqual({ pending: [], cliAutoApproveComplete: true });
+  });
+
+  it("keeps the CLI request pending when auto-approval is refused", async () => {
+    const consoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
+    const clawCmd = vi.fn(async (cmd) => {
+      if (cmd === "devices list --json") {
+        return {
+          ok: true,
+          stdout: JSON.stringify({
+            pending: [{ id: "req-cli-9", clientMode: "CLI" }],
+          }),
+        };
+      }
+      return { ok: true, stdout: "{}", stderr: "" };
+    });
+    const approveDevicePairingDirect = vi.fn(async () => ({
+      status: "forbidden",
+      reason: "caller-missing-scope",
+      scope: "operator.admin",
+    }));
+    const fsModule = {
+      existsSync: vi.fn(() => false),
+      mkdirSync: vi.fn(),
+      writeFileSync: vi.fn(),
+    };
+    const app = createApp({
+      clawCmd,
+      isOnboarded: () => true,
+      fsModule,
+      approveDevicePairingDirect,
+    });
+
+    const res = await request(app).get("/api/devices");
+
+    expect(res.body).toEqual({
+      pending: [
+        {
+          id: "req-cli-9",
+          platform: null,
+          clientId: null,
+          clientMode: "CLI",
+          role: null,
+          scopes: [],
+          ts: null,
+        },
+      ],
+      cliAutoApproveComplete: false,
+    });
+    expect(consoleLog).toHaveBeenCalledWith(
+      expect.stringContaining("CLI auto-approve failed"),
+    );
+    expect(fsModule.writeFileSync).not.toHaveBeenCalled();
+  });
+
+  it("falls back to an empty device list when the marker write fails", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const clawCmd = vi.fn(async () => ({
+      ok: true,
+      stdout: JSON.stringify({
+        pending: [{ requestId: "req-cli-10", clientId: "cli" }],
+      }),
+    }));
+    const approveDevicePairingDirect = vi.fn(async () => ({
+      status: "approved",
+      requestId: "req-cli-10",
+      device: { deviceId: "d1" },
+    }));
+    const fsModule = {
+      existsSync: vi.fn(() => false),
+      mkdirSync: vi.fn(() => {
+        throw new Error("mkdir denied");
+      }),
+      writeFileSync: vi.fn(),
+    };
+    const app = createApp({
+      clawCmd,
+      isOnboarded: () => true,
+      fsModule,
+      approveDevicePairingDirect,
+    });
+
+    const res = await request(app).get("/api/devices");
+
+    expect(res.body).toEqual({ pending: [], cliAutoApproveComplete: false });
+  });
+
+  it("rejects invalid device request ids on approve and reject", async () => {
+    const clawCmd = vi.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
+    const approveDevicePairingDirect = vi.fn();
+    const fsModule = {
+      existsSync: vi.fn(() => true),
+      mkdirSync: vi.fn(),
+      writeFileSync: vi.fn(),
+    };
+    const app = createApp({
+      clawCmd,
+      isOnboarded: () => true,
+      fsModule,
+      approveDevicePairingDirect,
+    });
+
+    const approveRes = await request(app).post(
+      `/api/devices/${encodeURIComponent("bad id")}/approve`,
+    );
+    expect(approveRes.status).toBe(400);
+    expect(approveRes.body).toEqual({ ok: false, error: "Invalid device request id" });
+
+    const rejectRes = await request(app).post(
+      `/api/devices/${encodeURIComponent("bad id")}/reject`,
+    );
+    expect(rejectRes.status).toBe(400);
+    expect(rejectRes.body).toEqual({ ok: false, error: "Invalid device request id" });
+
+    expect(clawCmd).not.toHaveBeenCalled();
+    expect(approveDevicePairingDirect).not.toHaveBeenCalled();
+  });
+
+  it("rejects devices through the CLI", async () => {
+    const clawCmd = vi.fn(async () => ({ ok: true, stdout: "done", stderr: "" }));
+    const fsModule = {
+      existsSync: vi.fn(() => true),
+      mkdirSync: vi.fn(),
+      writeFileSync: vi.fn(),
+    };
+    const app = createApp({ clawCmd, isOnboarded: () => true, fsModule });
+
+    const res = await request(app).post("/api/devices/req-9/reject");
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ok: true, stdout: "done", stderr: "" });
+    expect(clawCmd).toHaveBeenCalledWith("devices reject 'req-9'");
+  });
+
+  it("returns 500 with the error message when direct approval throws", async () => {
+    const clawCmd = vi.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
+    const approveDevicePairingDirect = vi.fn(async () => {
+      throw new Error("lock timeout");
+    });
+    const fsModule = {
+      existsSync: vi.fn(() => true),
+      mkdirSync: vi.fn(),
+      writeFileSync: vi.fn(),
+    };
+    const app = createApp({
+      clawCmd,
+      isOnboarded: () => true,
+      fsModule,
+      approveDevicePairingDirect,
+    });
+
+    const res = await request(app).post("/api/devices/req-1/approve");
+
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ ok: false, error: "lock timeout" });
+  });
+
+  it("uses a generic error message when direct approval throws without one", async () => {
+    const clawCmd = vi.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
+    const approveDevicePairingDirect = vi.fn(async () => {
+      throw { code: "EWEIRD" };
+    });
+    const fsModule = {
+      existsSync: vi.fn(() => true),
+      mkdirSync: vi.fn(),
+      writeFileSync: vi.fn(),
+    };
+    const app = createApp({
+      clawCmd,
+      isOnboarded: () => true,
+      fsModule,
+      approveDevicePairingDirect,
+    });
+
+    const res = await request(app).post("/api/devices/req-1/approve");
+
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ ok: false, error: "Could not approve device pairing" });
+  });
+
+  it("returns 404 when the pairing request is unknown", async () => {
+    const clawCmd = vi.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
+    const approveDevicePairingDirect = vi.fn(async () => null);
+    const fsModule = {
+      existsSync: vi.fn(() => true),
+      mkdirSync: vi.fn(),
+      writeFileSync: vi.fn(),
+    };
+    const app = createApp({
+      clawCmd,
+      isOnboarded: () => true,
+      fsModule,
+      approveDevicePairingDirect,
+    });
+
+    const res = await request(app).post("/api/devices/req-404/approve");
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ ok: false, error: "Device pairing request not found" });
+  });
+
+  it("maps forbidden approval reasons to readable errors", async () => {
+    const cases = [
+      [
+        { status: "forbidden", reason: "caller-scopes-required", scope: "operator.admin" },
+        "missing scope: operator.admin",
+      ],
+      [
+        { status: "forbidden", reason: "caller-scopes-required" },
+        "missing scope: callerScopes-required",
+      ],
+      [
+        { status: "forbidden", reason: "caller-missing-scope" },
+        "missing scope: unknown",
+      ],
+      [
+        { status: "forbidden", reason: "scope-outside-requested-roles", scope: "s1" },
+        "invalid scope for requested roles: s1",
+      ],
+      [
+        { status: "forbidden", reason: "scope-outside-requested-roles" },
+        "invalid scope for requested roles: unknown",
+      ],
+      [
+        { status: "forbidden", reason: "bootstrap-role-not-allowed", role: "operator" },
+        "bootstrap profile does not allow role: operator",
+      ],
+      [
+        { status: "forbidden", reason: "bootstrap-role-not-allowed" },
+        "bootstrap profile does not allow role: unknown",
+      ],
+      [
+        { status: "forbidden", reason: "bootstrap-scope-not-allowed", scope: "s2" },
+        "bootstrap profile does not allow scope: s2",
+      ],
+      [
+        { status: "forbidden", reason: "bootstrap-scope-not-allowed" },
+        "bootstrap profile does not allow scope: unknown",
+      ],
+      [
+        { status: "forbidden", reason: "something-else" },
+        "Device pairing approval forbidden",
+      ],
+    ];
+    for (const [approval, expectedError] of cases) {
+      const approveDevicePairingDirect = vi.fn(async () => approval);
+      const fsModule = {
+        existsSync: vi.fn(() => true),
+        mkdirSync: vi.fn(),
+        writeFileSync: vi.fn(),
+      };
+      const app = createApp({
+        clawCmd: vi.fn(async () => ({ ok: true, stdout: "", stderr: "" })),
+        isOnboarded: () => true,
+        fsModule,
+        approveDevicePairingDirect,
+      });
+
+      const res = await request(app).post("/api/devices/req-x/approve");
+
+      expect(res.status).toBe(403);
+      expect(res.body).toEqual({ ok: false, error: expectedError });
+    }
+  });
+
+  it("returns a null device and falls back to the param request id", async () => {
+    const approveDevicePairingDirect = vi.fn(async () => ({
+      status: "approved",
+      device: null,
+    }));
+    const fsModule = {
+      existsSync: vi.fn(() => true),
+      mkdirSync: vi.fn(),
+      writeFileSync: vi.fn(),
+    };
+    const app = createApp({
+      clawCmd: vi.fn(async () => ({ ok: true, stdout: "", stderr: "" })),
+      isOnboarded: () => true,
+      fsModule,
+      approveDevicePairingDirect,
+    });
+
+    const res = await request(app).post("/api/devices/req-fallback/approve");
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ok: true, requestId: "req-fallback", device: null });
+  });
+
+
+  describe("CLI failures surface as errors, never as a 200 with raw stdout/stderr (F224)", () => {
+    it("pairing approve: a failed CLI answers 502 with the CLI's words under `error`", async () => {
+      const clawCmd = vi.fn(async () => ({
+        ok: false,
+        stdout: "",
+        stderr: "Error: pairing request ABCD1234 not found",
+        code: 1,
+      }));
+      const fsModule = { existsSync: vi.fn(() => false), mkdirSync: vi.fn(), writeFileSync: vi.fn() };
+      const app = createApp({ clawCmd, isOnboarded: () => true, fsModule });
+
+      const res = await request(app)
+        .post("/api/pairings/ABCD1234/approve")
+        .send({ channel: "discord" });
+
+      expect(res.status).toBe(502);
+      expect(res.body).toEqual({
+        ok: false,
+        error: "Error: pairing request ABCD1234 not found",
+        code: "cli_failed",
+        exitCode: 1,
+      });
+    });
+
+    it("pairing approve: a timed-out CLI is code cli_timeout with a fallback message", async () => {
+      const clawCmd = vi.fn(async () => ({ ok: false, stdout: "", stderr: "", timedOut: true, code: null }));
+      const fsModule = { existsSync: vi.fn(() => false), mkdirSync: vi.fn(), writeFileSync: vi.fn() };
+      const app = createApp({ clawCmd, isOnboarded: () => true, fsModule });
+      const res = await request(app)
+        .post("/api/pairings/ABCD1234/approve")
+        .send({ channel: "discord" });
+      expect(res.status).toBe(502);
+      expect(res.body).toMatchObject({ ok: false, error: "pairing approve failed", code: "cli_timeout" });
+    });
+
+    it("device reject: a failed CLI answers 502 with `error`; success still echoes the CLI result", async () => {
+      const failing = vi.fn(async () => ({ ok: false, stdout: "", stderr: "no such request", code: 2 }));
+      const fsModule = { existsSync: vi.fn(() => false), mkdirSync: vi.fn(), writeFileSync: vi.fn() };
+      const failApp = createApp({ clawCmd: failing, isOnboarded: () => true, fsModule });
+      const failed = await request(failApp).post(`/api/devices/${"ABCD1234"}/reject`);
+      expect(failed.status).toBe(502);
+      expect(failed.body).toMatchObject({ ok: false, error: "no such request", code: "cli_failed", exitCode: 2 });
+
+      const okCmd = vi.fn(async () => ({ ok: true, stdout: "rejected", stderr: "" }));
+      const okApp = createApp({ clawCmd: okCmd, isOnboarded: () => true, fsModule });
+      const ok = await request(okApp).post(`/api/devices/${"ABCD1234"}/reject`);
+      expect(ok.status).toBe(200);
+      expect(ok.body).toMatchObject({ ok: true, stdout: "rejected" });
+    });
+  });
+});
+
+describe("server/routes/pairings OpenClaw 2026.10.2 state-owner routing", () => {
+  const { kJsonEnvelope } = require("./helpers/local-state-owner-fixtures");
+  // Verbatim template from dist/local-state-owner-*.mjs, method/target as
+  // pairing-cli passes them (captured from the real 10.2 CLI).
+  const kGuidance =
+    "Update the Gateway or fix authentication and retry. To run offline, stop the Gateway through its service owner, wait for ownership to release, then rerun this exact command.";
+  const kListUnavailable = `Cannot admit channels.pairing.list for telegram pairing requests in state root /data/.openclaw: Gateway lock inspection is unavailable | Gateway lock payload could not be verified. No local mutation was attempted. Inspect openclaw gateway status. ${kGuidance}`;
+  const kApproveUnknown =
+    "Gateway owning /data/.openclaw on local port 18789 could not complete channels.pairing.approve for telegram pairing request: gateway closed (1006). The outcome may be partial; inspect openclaw pairing list --channel telegram and the target before retrying. No local fallback was attempted.";
+  const kApproveRefused = `Gateway owning /data/.openclaw on local port 18789 could not complete channels.pairing.approve for telegram pairing request: gateway closed (1012): service restart. No local mutation was attempted. ${kGuidance}`;
+
+  const telegramFs = () => ({
+    existsSync: vi.fn(() => false),
+    readFileSync: vi.fn((targetPath) => {
+      if (targetPath === "/tmp/openclaw/openclaw.json") {
+        return JSON.stringify({ channels: { telegram: { enabled: true } } });
+      }
+      throw new Error(`unexpected read: ${targetPath}`);
+    }),
+    mkdirSync: vi.fn(),
+    writeFileSync: vi.fn(),
+  });
+
+  beforeEach(() => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("answers an OWNER_UNAVAILABLE pairing list with a retryable 503 and does not cache it", async () => {
+    let refuse = true;
+    const clawCmd = vi.fn(async () =>
+      refuse
+        ? { ok: false, stdout: kJsonEnvelope(kListUnavailable), stderr: kListUnavailable }
+        : {
+            ok: true,
+            stdout: JSON.stringify({ channel: "telegram", requests: [{ id: "42", code: "ABCD1234" }] }),
+            stderr: "",
+          },
+    );
+    const app = createApp({ clawCmd, isOnboarded: () => true, fsModule: telegramFs() });
+
+    const refused = await request(app).get("/api/pairings");
+    expect(refused.status).toBe(503);
+    expect(refused.body).toEqual({
+      ok: false,
+      code: "gateway_state_owner_unavailable",
+      ownerCode: "OWNER_UNAVAILABLE",
+      retryable: true,
+      error: "The gateway is starting or restarting; try again in a few seconds.",
+    });
+
+    refuse = false;
+    const listed = await request(app).get("/api/pairings");
+    expect(listed.status).toBe(200);
+    expect(listed.body.pending.map((entry) => entry.code)).toEqual(["ABCD1234"]);
+    expect(clawCmd).toHaveBeenCalledTimes(2);
+  });
+
+  it("skips the CLI sweep while the gateway is not running and serves the file store", async () => {
+    const clawCmd = vi.fn();
+    const app = express();
+    app.use(express.json());
+    registerPairingRoutes({
+      app,
+      clawCmd,
+      isOnboarded: () => true,
+      fsModule: telegramFs(),
+      openclawDir: "/tmp/openclaw",
+      isGatewayRunning: async () => false,
+    });
+    const res = await request(app).get("/api/pairings");
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ pending: [] });
+    expect(clawCmd).not.toHaveBeenCalled();
+  });
+
+  it("maps an OUTCOME_UNKNOWN approve to 409 with a re-list instruction (never retried)", async () => {
+    const clawCmd = vi.fn(async () => ({ ok: false, code: 1, stdout: "", stderr: kApproveUnknown }));
+    const app = createApp({ clawCmd, isOnboarded: () => true, fsModule: telegramFs() });
+    const res = await request(app)
+      .post("/api/pairings/ABCD1234/approve")
+      .send({ channel: "telegram" });
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({
+      ok: false,
+      code: "outcome_unknown",
+      ownerCode: "OUTCOME_UNKNOWN",
+      retryable: false,
+      error:
+        "The gateway may have applied this change but did not confirm it. Refresh the pairing requests to see whether it was approved before trying again.",
+    });
+    expect(clawCmd).toHaveBeenCalledTimes(1);
+  });
+
+  it("maps an OWNER_REFUSED approve to a retryable 503", async () => {
+    const clawCmd = vi.fn(async () => ({ ok: false, code: 1, stdout: "", stderr: kApproveRefused }));
+    const app = createApp({ clawCmd, isOnboarded: () => true, fsModule: telegramFs() });
+    const res = await request(app)
+      .post("/api/pairings/ABCD1234/approve")
+      .send({ channel: "telegram" });
+    expect(res.status).toBe(503);
+    expect(res.body.ownerCode).toBe("OWNER_REFUSED");
+    expect(res.body.retryable).toBe(true);
+  });
+});
+
+// ── sqlite pairing reject (openclaw >= 2026.9.1-beta.1) ──────────────────────
+// The beta keeps pending pairings in state/openclaw.sqlite and deletes the
+// legacy pairing files at gateway startup; neither version ships a `pairing
+// reject` CLI, so the reject route deletes the state-db row directly
+// (schema-guarded, parameterized) with the file store as the pre-import
+// fallback.
+describe("server/routes/pairings sqlite reject", () => {
+  const fs = require("fs");
+  const os = require("os");
+  const pathMod = require("path");
+  const { DatabaseSync } = require("node:sqlite");
+
+  const createSqliteApp = ({ rows = [], fsModule } = {}) => {
+    const openclawDir = fs.mkdtempSync(
+      pathMod.join(os.tmpdir(), "alphaclaw-pairing-sqlite-"),
+    );
+    const databasePath = pathMod.join(openclawDir, "state", "openclaw.sqlite");
+    fs.mkdirSync(pathMod.dirname(databasePath), { recursive: true });
+    const db = new DatabaseSync(databasePath);
+    db.exec(
+      "CREATE TABLE channel_pairing_requests (channel_key TEXT NOT NULL, account_id TEXT NOT NULL, request_id TEXT NOT NULL, code TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT '', last_seen_at TEXT NOT NULL DEFAULT '', meta_json TEXT, PRIMARY KEY (channel_key, account_id, request_id))",
+    );
+    const insert = db.prepare(
+      "INSERT INTO channel_pairing_requests (channel_key, account_id, request_id, code) VALUES (?, ?, ?, ?)",
+    );
+    for (const [channel, accountId, requestId, code] of rows) {
+      insert.run(channel, accountId, requestId, code);
+    }
+    db.close();
+
+    const app = express();
+    app.use(express.json());
+    registerPairingRoutes({
+      app,
+      clawCmd: vi.fn(async () => ({ ok: true, stdout: "{}", stderr: "" })),
+      isOnboarded: () => true,
+      // No pairing files on a post-import beta box.
+      fsModule: fsModule || sqliteEraFsModule(),
+      openclawDir,
+    });
+    return { app, databasePath };
+  };
+
+  // The 'stop writing legacy files in the sqlite era' invariant holds by
+  // construction (file writes only rewrite an EXISTING store) — this spy
+  // locks it in so a refactor cannot silently start creating the file whose
+  // sibling (exec-approvals.json) already took a production box down.
+  const sqliteEraFsModule = () => ({
+    existsSync: () => false,
+    readFileSync: () => {
+      throw new Error("no files on a post-import box");
+    },
+    mkdirSync: vi.fn(),
+    writeFileSync: vi.fn(),
+  });
+
+  it("rejects a pending pairing by deleting the state-db row when no files exist", async () => {
+    const fsModule = sqliteEraFsModule();
+    const { app, databasePath } = createSqliteApp({
+      rows: [["telegram", "default", "r1", "ABCD1234"]],
+      fsModule,
+    });
+    const res = await request(app)
+      .post("/api/pairings/abcd1234/reject")
+      .send({ channel: "telegram" });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ok: true, removed: true });
+    // Never (re)creates a legacy pairing file on the sqlite era.
+    expect(fsModule.writeFileSync).not.toHaveBeenCalled();
+
+    const db = new DatabaseSync(databasePath, { readOnly: true });
+    try {
+      expect(
+        db.prepare("SELECT COUNT(*) AS n FROM channel_pairing_requests").get().n,
+      ).toBe(0);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("404s when neither the state db nor the file store holds the request", async () => {
+    const { app } = createSqliteApp({ rows: [] });
+    const res = await request(app)
+      .post("/api/pairings/MISSING/reject")
+      .send({ channel: "telegram" });
+    expect(res.status).toBe(404);
+  });
+
+  it("returns 503 (retryable) when the state db is unreadable and no file matched", async () => {
+    const openclawDir = fs.mkdtempSync(
+      pathMod.join(os.tmpdir(), "alphaclaw-pairing-broken-"),
+    );
+    const databasePath = pathMod.join(openclawDir, "state", "openclaw.sqlite");
+    fs.mkdirSync(pathMod.dirname(databasePath), { recursive: true });
+    fs.writeFileSync(databasePath, "not a database", "utf8");
+    const app = express();
+    app.use(express.json());
+    registerPairingRoutes({
+      app,
+      clawCmd: vi.fn(async () => ({ ok: true, stdout: "{}", stderr: "" })),
+      isOnboarded: () => true,
+      fsModule: {
+        existsSync: () => false,
+        readFileSync: () => {
+          throw new Error("no files");
+        },
+        mkdirSync: () => {},
+        writeFileSync: () => {},
+      },
+      openclawDir,
+    });
+    const res = await request(app)
+      .post("/api/pairings/ABCD1234/reject")
+      .send({ channel: "telegram" });
+    expect(res.status).toBe(503);
+    expect(res.body.error).toMatch(/retry/i);
+  });
+});
+
+// Fix wave F087: reject path-joined an unvalidated body.channel into
+// credentials/<channel>-pairing.json (approve already allowlisted it). Both
+// now read the one shared allowlist and validate the account id.
+describe("server/routes/pairings reject input boundary", () => {
+  const spyFs = () => ({
+    existsSync: vi.fn(() => false),
+    readFileSync: vi.fn(() => "[]"),
+    writeFileSync: vi.fn(),
+    renameSync: vi.fn(),
+    unlinkSync: vi.fn(),
+    mkdirSync: vi.fn(),
+  });
+
+  it("rejects a traversal channel with 400 and never touches the filesystem", async () => {
+    const fsModule = spyFs();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const app = createApp({
+      clawCmd: vi.fn(async () => ({ ok: true, stdout: "", stderr: "" })),
+      isOnboarded: () => true,
+      fsModule,
+    });
+    const res = await request(app)
+      .post("/api/pairings/abc123/reject")
+      .send({ channel: "../../../tmp/evil" });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/Unsupported pairing channel/);
+    expect(fsModule.existsSync).not.toHaveBeenCalled();
+    expect(fsModule.readFileSync).not.toHaveBeenCalled();
+    expect(fsModule.writeFileSync).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("field=channel reason=unsupported_channel"));
+  });
+
+  it("rejects an invalid account id on reject with 400", async () => {
+    const fsModule = spyFs();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const app = createApp({
+      clawCmd: vi.fn(async () => ({ ok: true, stdout: "", stderr: "" })),
+      isOnboarded: () => true,
+      fsModule,
+    });
+    const res = await request(app)
+      .post("/api/pairings/abc123/reject")
+      .send({ channel: "telegram", accountId: "__proto__" });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe("Invalid account id");
+    expect(fsModule.readFileSync).not.toHaveBeenCalled();
+  });
+
+  it("normalizes channel case on reject like approve does", async () => {
+    const fsModule = spyFs();
+    const app = createApp({
+      clawCmd: vi.fn(async () => ({ ok: true, stdout: "", stderr: "" })),
+      isOnboarded: () => true,
+      fsModule,
+    });
+    const res = await request(app)
+      .post("/api/pairings/abc123/reject")
+      .send({ channel: "Telegram" });
+    // Not found (no store), but past the allowlist — no 400.
+    expect(res.status).toBe(404);
   });
 });
