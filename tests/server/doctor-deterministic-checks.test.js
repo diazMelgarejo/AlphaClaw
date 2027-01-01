@@ -460,7 +460,15 @@ describe("server/doctor/deterministic-checks", () => {
   it("flags MEMORY.md and memory.md coexisting", () => {
     write(workspaceRoot, "MEMORY.md", "curated");
     write(workspaceRoot, "memory.md", "legacy");
+    // A case-insensitive disk (macOS, Windows) cannot hold both files, so the
+    // listing that names both comes from here on every host.
+    const names = fs.readdirSync(workspaceRoot);
+    const realReaddirSync = fs.readdirSync;
+    const spy = vi.spyOn(fs, "readdirSync").mockImplementation((dir, options) =>
+      dir === workspaceRoot && !options ? [...new Set([...names, "MEMORY.md", "memory.md"])] : realReaddirSync(dir, options),
+    );
     const cards = build({});
+    spy.mockRestore();
     expect(findCard(cards, "det:memory-case")).toMatchObject({
       priority: "P1",
       targetPaths: [{ path: "memory.md" }],

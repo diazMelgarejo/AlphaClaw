@@ -395,7 +395,8 @@ describe("resolveAskLsofPath / withAskLsofPath", () => {
       expect(withAskLsofPath(env, { fsModule: realFs, ...linux })).toEqual(env);
       fs.chmodSync(fake, 0o644);
       const resolved = resolveAskLsofPath({ env, fsModule: realFs, ...linux });
-      expect(resolved.kind).toBe(process.platform === "linux" ? "shim" : "none");
+      // platform is injected as linux, so the host does not change the answer.
+      expect(resolved.kind).toBe("shim");
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

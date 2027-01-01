@@ -889,6 +889,9 @@ describe("git-sync against real git (issue #140)", () => {
   describe("more changed paths than Node's default output buffer holds", () => {
     const kBulkFiles = 15_000;
     const writeBulk = () => {
+      // 15,000 loose objects start git's background gc, which the cleanup
+      // then races (ENOTEMPTY).
+      sh(live, ["config", "gc.auto", "0"]);
       const dir = path.join(live, "workspace", "imported-notes-from-a-long-running-agent-session");
       fs.mkdirSync(dir, { recursive: true });
       for (let index = 0; index < kBulkFiles; index += 1) {

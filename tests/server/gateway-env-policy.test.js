@@ -192,6 +192,14 @@ describe("server/gateway-env-policy filterGatewayChildEnv", () => {
     expect(parseGatewayEnvPassthrough("")).toEqual([]);
   });
 
+  it("keeps the variable macOS adds to every process, without a withheld line", () => {
+    // A line on stdout here would break CLI commands that print JSON.
+    const logger = quietLogger();
+    const env = { PATH: "/usr/bin", __CF_USER_TEXT_ENCODING: "0x1F5:0x0:0x0" };
+    expect(filterGatewayChildEnv(env, { logger, hatch: noHatch, lockedKeys: [] })).toEqual(env);
+    expect(logger.log).not.toHaveBeenCalled();
+  });
+
   it("SETUP_PASSWORD is in the absolute deny set", () => {
     expect(kGatewayEnvDenyKeys.has("SETUP_PASSWORD")).toBe(true);
   });

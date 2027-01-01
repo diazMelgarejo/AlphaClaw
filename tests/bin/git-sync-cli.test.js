@@ -108,13 +108,17 @@ describe("bin/alphaclaw git-sync (issue #140)", () => {
     const remote = path.join(rootDir, "remote.git");
     execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
     execFileSync("git", ["-C", openclawDir, "remote", "add", "origin", "https://github.com/owner/repo.git"]);
+    // 15,000 loose objects start git's background gc, which the cleanup then
+    // races (ENOTEMPTY).
+    execFileSync("git", ["-C", openclawDir, "config", "gc.auto", "0"]);
     const dir = path.join(openclawDir, "workspace", "imported-notes-from-a-long-running-agent-session");
     fs.mkdirSync(dir, { recursive: true });
     for (let index = 0; index < 15_000; index += 1) {
       fs.writeFileSync(path.join(dir, `note-${String(index).padStart(5, "0")}-captured-by-the-agent.md`), `${index}\n`);
     }
 
-    const result = runCli(["-m", "bulk import", "--json"], {
+    // A Mac runner's disk needs longer than a caller's default 25 s.
+    const result = runCli(["-m", "bulk import", "--json", "--deadline-seconds", "300"], {
       GITHUB_TOKEN: "ghp_test",
       GITHUB_WORKSPACE_REPO: "owner/repo",
       GIT_CONFIG_COUNT: "1",

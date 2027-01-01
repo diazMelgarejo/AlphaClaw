@@ -1,3 +1,6 @@
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
 const {
   spawnInPty,
   hasScriptCommand,
@@ -100,11 +103,28 @@ describe("pty-process spawnInPty", () => {
       spawnInPty(kLiteralArgv, { spawnImpl });
     });
     expect(spawnImpl).toHaveBeenCalledWith(
-      "script",
-      ["-q", "/dev/null", "claude", "auth", "login"],
+      "/bin/bash",
+      ["-c", 'exec script -q /dev/null "$@" < <(cat)', "bash", "claude", "auth", "login"],
       expect.objectContaining({ stdio: "pipe" }),
     );
     expect(process.platform).toBe(kOriginalPlatform);
+  });
+
+  // A real process: BSD script exits when its stdin is the socket Node gives a
+  // piped child, so the stand-in on PATH refuses anything but a real pipe.
+  it("hands BSD script a real pipe, its argv and the typed input", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "alphaclaw-pty-"));
+    fs.writeFileSync(path.join(dir, "script"), '#!/bin/sh\n[ -p /dev/stdin ] || exit 9\nshift 2\nexec "$@"\n', { mode: 0o755 });
+    try {
+      const child = spawnInPty(["cat"], { platform: "darwin", env: { PATH: `${dir}:/usr/bin:/bin` } });
+      let output = "";
+      child.stdout.on("data", (chunk) => (output += chunk));
+      child.stdin.end("pasted-code\n");
+      const code = await new Promise((resolve) => child.on("close", resolve));
+      expect({ code, output }).toEqual({ code: 0, output: "pasted-code\n" });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("preserves a caller-provided TERM", () => {

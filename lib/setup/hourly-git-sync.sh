@@ -37,7 +37,11 @@ if [[ -f "$REPO/.env" ]]; then
       val="${val:1:${#val}-2}"
     elif [[ ${#val} -ge 2 && "$val" == \'*\' && "$val" == *\' ]]; then
       val="${val:1:${#val}-2}"
-      val="${val//"'\\''"/"'"}"
+      # Through variables: bash 3.2 (macOS) keeps quotes written inside
+      # ${v//..} as text.
+      q="'"
+      esc="'\\''"
+      val=${val//"$esc"/$q}
     fi
     export "$key=$val"
   done < "$REPO/.env"

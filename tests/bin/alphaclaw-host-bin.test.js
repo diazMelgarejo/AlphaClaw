@@ -31,6 +31,9 @@ describe("bin/alphaclaw host bin directory", () => {
       preloadPath,
       `
 Object.defineProperty(process.versions, "node", { value: "24.24.0" });
+const platform = process.env.ALPHACLAW_TEST_PLATFORM;
+Object.defineProperty(process, "platform", { value: platform });
+require("os").platform = () => platform;
 const fs = require("fs");
 const path = require("path");
 const Module = require("module");
@@ -88,7 +91,7 @@ Module._load = function patchedLoad(request, parent) {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  const boot = ({ uid, gitShimPath, existingSystemctl } = {}) => {
+  const boot = ({ uid, gitShimPath, existingSystemctl, platform = "linux" } = {}) => {
     const env = {
       ...process.env,
       SETUP_PASSWORD: "test-password",
@@ -101,6 +104,7 @@ Module._load = function patchedLoad(request, parent) {
       ALPHACLAW_CAPTURE_ENV_PATH: capturePath,
       ALPHACLAW_TEST_GOG_ARCHIVE: gogArchive,
       NODE_OPTIONS: `--require=${preloadPath}`,
+      ALPHACLAW_TEST_PLATFORM: platform,
     };
     delete env.ALPHACLAW_GIT_SHIM_PATH;
     delete env.PORT;
@@ -235,5 +239,14 @@ Module._load = function patchedLoad(request, parent) {
     const { output: symOutput } = boot({ existingSystemctl: symlinkPath });
     expect(symOutput).not.toContain("[alphaclaw] systemctl shim updated");
     expect(fs.readFileSync(symlinkTarget, "utf8")).toBe(targetBody);
+  });
+
+  it.each([501, 0])("macOS, uid %i: keeps gog in ~/.local/bin, installs no systemctl shim and writes nothing under /usr/local/bin or /etc", (uid) => {
+    const { captured } = boot({ uid, platform: "darwin" });
+
+    expect(captured.hostWrites).toEqual([]);
+    expect(fs.readFileSync(path.join(rootDir, ".local", "bin", "gog"), "utf8")).toContain("fake-gog");
+    expect(fs.readFileSync(path.join(rootDir, "bin", "git"), "utf8")).toContain("# Git auth shim");
+    expect(fs.existsSync(path.join(rootDir, "bin", "systemctl"))).toBe(false);
   });
 });

@@ -3859,7 +3859,8 @@ describe("server/gateway restart behavior", () => {
       const pinFstatUid = (uid) => {
         fs.fstatSync = vi.fn((fd) => Object.assign(originalFstatSync(fd), { uid }));
       };
-      const isHookExec = (file) => String(file).startsWith("/proc/");
+      // Linux execs the inspected fd, macOS the canonical path (no /proc).
+      const isHookExec = (file) => String(file).startsWith("/proc/") || file === hookFile;
 
       it("launchGatewayProcess aborts (returns null, no spawn) and reports the refusal when the hook is not root-owned", async () => {
         pinFstatUid(1000);
@@ -3936,7 +3937,8 @@ describe("server/gateway restart behavior", () => {
         const [execPath, execArgs, execOpts] = childProcess.spawn.mock.calls.find(
           ([file]) => isHookExec(file),
         );
-        expect(execPath).toMatch(new RegExp(`^/proc/${process.pid}/fd/\\d+$`));
+        if (process.platform === "linux") expect(execPath).toMatch(new RegExp(`^/proc/${process.pid}/fd/\\d+$`));
+        else expect(execPath).toBe(hookFile);
         expect(execArgs).toEqual([]);
         expect(execOpts.env).toEqual(gateway.minimalHookEnv());
         expect(execOpts.detached).toBe(true);

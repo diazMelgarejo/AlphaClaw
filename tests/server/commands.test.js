@@ -553,7 +553,9 @@ describe("server/commands clawCmd timeout kills the whole process group", () => 
   });
 
   it("settles after the grace period even when a setsid'd descendant holds the pipes", async () => {
-    writeFakeOpenclaw(`setsid sleep 30 &\necho "$!" > "${dir}/pids"\nwait`);
+    // node's `detached` is setsid(), which macOS has no command for.
+    const holder = `const c = require("child_process").spawn("sleep", ["30"], { detached: true, stdio: ["ignore", 1, 2] }); require("fs").writeFileSync(process.argv[1], String(c.pid)); c.unref();`;
+    writeFakeOpenclaw(`'${process.execPath}' -e '${holder}' "${dir}/pids"\nsleep 30`);
     const clawCmd = loadClawCmd();
 
     const startedAt = Date.now();
@@ -580,6 +582,30 @@ describe("server/commands clawCmd timeout kills the whole process group", () => 
 
     expect(result).toMatchObject({ ok: false, timedOut: true, stdout: "QR-BLOCK" });
     expect(await waitFor(() => fs.existsSync(path.join(dir, "marker")), 5000)).toBe(true);
+  });
+
+  it("killScope leader keeps the CLI alive where /bin/sh replaces itself with its last command (macOS)", async () => {
+    // macOS /bin/sh is bash, which execs the last command of `-c`: the
+    // leader kill would then land on the CLI itself.
+    writeFakeOpenclaw(`echo QR-BLOCK\nsleep 1\necho linked > "${dir}/marker"`);
+    const realSpawn = childProcess.spawn;
+    const spy = vi
+      .spyOn(childProcess, "spawn")
+      .mockImplementation((file, args, options) => realSpawn(file === "/bin/sh" ? "/bin/bash" : file, args, options));
+    try {
+      const clawCmd = loadClawCmd();
+      const result = await clawCmd("channels login --channel whatsapp", {
+        quiet: true,
+        timeoutMs: 300,
+        killSignal: "SIGKILL",
+        killScope: "leader",
+      });
+
+      expect(result).toMatchObject({ ok: false, timedOut: true, stdout: "QR-BLOCK" });
+      expect(await waitFor(() => fs.existsSync(path.join(dir, "marker")), 5000)).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("killScope leader settles when the leader already exited but a descendant holds the pipes", async () => {

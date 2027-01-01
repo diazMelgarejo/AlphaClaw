@@ -137,7 +137,7 @@ const kFastTimers = {
 
 const flush = (ms = 25) => new Promise((r) => setTimeout(r, ms));
 
-const createService = ({ env = {}, driver, fsModule, runStream, spawnImpl, getResources, timers, resolveExternalBaseUrl, incidentEvidence } = {}) => {
+const createService = ({ env = {}, driver, fsModule, runStream, spawnImpl, platform = "linux", getResources, timers, resolveExternalBaseUrl, incidentEvidence } = {}) => {
   const fakeDriver = driver || createFakeDriver();
   const fakeFs = fsModule || createFakeFs();
   return {
@@ -149,6 +149,7 @@ const createService = ({ env = {}, driver, fsModule, runStream, spawnImpl, getRe
       tmux: fakeDriver,
       runStream: runStream || createFakeRunStream(),
       spawnImpl,
+      platform,
       getResources,
       resolveExternalBaseUrl,
       incidentEvidence,
@@ -600,6 +601,16 @@ describe("claude-code-local service", () => {
       expect(snapshot.state).toBe("login_in_progress");
       expect(snapshot.login.phase).toBe("awaiting_code");
       expect(snapshot.login.oauthUrl).toContain("https://claude.com/cai/oauth/authorize");
+    });
+
+    it("starts the sign-in through bash and a real pipe on macOS", async () => {
+      const { spawnImpl, started } = await startLoginWithChild({ platform: "darwin" });
+      expect(started).toMatchObject({ ok: true, status: "starting" });
+      expect(spawnImpl).toHaveBeenCalledWith(
+        "/bin/bash",
+        ["-c", 'exec script -q /dev/null "$@" < <(cat)', "bash", "claude", "auth", "login"],
+        expect.objectContaining({ cwd: kPaths.home, stdio: "pipe" }),
+      );
     });
 
     it("verifies via auth status after the code is submitted, and redacts the code everywhere", async () => {

@@ -295,7 +295,8 @@ if [ -z "${GITHUB_TOKEN:-}" ] && in_openclaw_root "$EFFECTIVE_PWD" && [ -f "$OPE
   # executed $(…) in any .env value with the agent's privileges, and a value
   # with spaces silently dropped the var. Last assignment wins (matching the
   # JS reader); one layer of matching surrounding quotes is stripped, and
-  # inside single quotes bash's '\'' escape becomes '.
+  # inside single quotes bash's '\'' escape becomes '. The replacement goes
+  # through variables: bash 3.2 (macOS) keeps quotes written inside ${v//..}.
   # NOTE: keep in sync with the twin parser in lib/setup/hourly-git-sync.sh.
   while IFS= read -r _env_line || [ -n "$_env_line" ]; do
     case "$_env_line" in
@@ -305,7 +306,7 @@ if [ -z "${GITHUB_TOKEN:-}" ] && in_openclaw_root "$EFFECTIVE_PWD" && [ -f "$OPE
     _env_val="${_env_line#GITHUB_TOKEN=}"
     case "$_env_val" in
       \"*\") _env_val="${_env_val#\"}"; _env_val="${_env_val%\"}" ;;
-      \'*\') _env_val="${_env_val#\'}"; _env_val="${_env_val%\'}"; _env_val="${_env_val//"'\\''"/"'"}" ;;
+      \'*\') _env_val="${_env_val#\'}"; _env_val="${_env_val%\'}"; _q="'"; _esc="'\\''"; _env_val=${_env_val//"$_esc"/$_q} ;;
     esac
     GITHUB_TOKEN="$_env_val"
     export GITHUB_TOKEN

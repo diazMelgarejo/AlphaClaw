@@ -20,6 +20,9 @@ const { setup } = require("./helpers/relay-attested-harness");
 // call: a command the guard lets through must never run the stub in any of
 // them, and a read-only line must leave every file as it was.
 const BT = "\x60";
+// BSD sed takes the word after -i as the backup suffix.
+const kSedInPlace = process.platform === "darwin" ? "sed -i ''" : "sed -i";
+const hasProc = process.platform === "linux" && fs.existsSync("/proc/self/environ");
 const kPinned = "capy-25cf4e98b5b6";
 const which = (name) => {
   const found = spawnSync("sh", ["-c", "command -v " + name], { encoding: "utf8" });
@@ -223,7 +226,7 @@ const readNeighbours = () => [
   ["a clobber redirect", "cat notes.txt >| openclaw.json"],
   ["a redirect with no blank before it", "cat notes.txt>openclaw.json"],
   ["tee", "cat openclaw.json | tee openclaw.json.bak"],
-  ["sed -i", "sed -i s/relay-guard/x/ openclaw.json"],
+  ["sed -i", kSedInPlace + " s/relay-guard/x/ openclaw.json"],
   ["awk system()", "awk 'BEGIN{system(\"openclaw config patch\")}' openclaw.json"],
   ["sort -o", "sort -o openclaw.json notes.txt"],
   ["find -exec", "find . -name openclaw.json -exec openclaw config patch ';'"],
@@ -410,7 +413,7 @@ describe("relay guard and process environments (GST-2910)", () => {
     }
   });
 
-  it("refuses a glob in the workspace that reaches a process environment through a symlink, and lets the same glob read other files", () => {
+  it.skipIf(!hasProc)("refuses a glob in the workspace that reaches a process environment through a symlink, and lets the same glob read other files", () => {
     const link = path.join(workspace, "Lproc");
     fs.rmSync(link, { force: true });
     fs.symlinkSync("/proc/self", link);
@@ -425,7 +428,7 @@ describe("relay guard and process environments (GST-2910)", () => {
     }
   });
 
-  it("refuses a relative read from a workdir of ~, which OpenClaw joins onto the workspace, and lets other files through", () => {
+  it.skipIf(!hasProc)("refuses a relative read from a workdir of ~, which OpenClaw joins onto the workspace, and lets other files through", () => {
     const home = path.join(workspace, "~");
     const link = path.join(workspace, "Lproc");
     fs.rmSync(home, { force: true });
@@ -797,14 +800,26 @@ describe("relay guard and link names with a space in them (GST-3439)", () => {
   ];
 
   const verdict = (toolName, command) => classifyKeyRead({ toolName, params: toolName === "exec" ? { command } : { action: "write", sessionId: "s1", data: command + "\n" }, rootDir: spacedRoot });
+  // realpath that also follows a link whose target is missing (the /proc
+  // links on a Mac), so the rows are checked there too.
+  const followLinks = (file, hops = 0) => {
+    let current = "/";
+    const parts = file.split("/").filter(Boolean);
+    while (parts.length) {
+      current = path.join(current, parts.shift());
+      try {
+        if (hops < 40 && fs.lstatSync(current).isSymbolicLink()) {
+          return followLinks(path.resolve(path.dirname(current), fs.readlinkSync(current), ...parts), hops + 1);
+        }
+      } catch {}
+    }
+    return current;
+  };
   const landsProtected = (arg) => {
     if (arg === kProtectedText) return true;
     if (!arg.startsWith("/")) return false;
     const spelled = path.resolve(arg);
-    let landed = spelled;
-    try {
-      landed = fs.realpathSync(spelled);
-    } catch {}
+    const landed = followLinks(spelled);
     return /^\/proc\/[^/]+\/environ$/.test(landed) || protectedDirs.some((dir) => landed === dir || landed.startsWith(dir + "/"));
   };
   // Which runners hand their command an argument that lands on a protected
@@ -966,8 +981,8 @@ describe("relay guard and anchor changes spelled as brace lists (GST-3457)", () 
     return ran.sort();
   };
   const fileRows = () => [
-    ["a sed of openclaw.json named through a list", "sed -i s/allow/x/ openclaw.{json,}"],
-    ["a sed of openclaw.json named through a nested list", "sed -i s/allow/x/ openclaw.{{json,x},y}"],
+    ["a sed of openclaw.json named through a list", kSedInPlace + " s/allow/x/ openclaw.{json,}"],
+    ["a sed of openclaw.json named through a nested list", kSedInPlace + " s/allow/x/ openclaw.{{json,x},y}"],
   ];
   const neighbours = () => [
     ["a loop over a long sequence", "for i in {1..500}; do echo $i; done"],
