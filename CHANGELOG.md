@@ -14,7 +14,7 @@ For people who develop on Windows. Nothing changes on Linux or macOS, and the se
 - **Small faults on Windows:** Git is found, sidecars accept Windows paths, a kept member file is deleted, the boot page ends with its parent, and the check before scheduled read-only grants can start OpenClaw.
 
 ### Development
-- **Tests on Windows:** tests no longer assume Linux or macOS. Those for things Windows does not have are marked, each with its reason.
+- **Tests on Windows:** tests no longer assume Linux or macOS. Those for things Windows does not have are marked, each with its reason. The Windows job passes, and from now on a failure there counts.
 - **New check, Platform coverage:** fails when a test stops running on Linux or macOS. `tests/platform-only.json` lists the exceptions.
 - **Tests behind Caddy now run:** CI never had Caddy, so these four tests ran nowhere. The Linux job installs it.
 - **Faster relay guard tests:** one file took four to six minutes of a full run because it listed the whole temp folder again and again. Now it takes seconds.

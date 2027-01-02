@@ -207,11 +207,10 @@ jobs:
         run: bash scripts/ci/inventory-guard.sh
 
   # The macOS port. Linux is covered by the job above. The server does not run
-  # on Windows, but people develop there, so its result is reported only.
+  # on Windows, but people develop there, so a failure there counts as well.
   platforms:
     name: Platform (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.os == 'windows-latest' }}
     strategy:
       fail-fast: false
       matrix:
