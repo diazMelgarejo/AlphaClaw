@@ -393,6 +393,10 @@ describe("deploy/scheduled-readonly-grants", () => {
     const bin = resolveOpenclawBin();
     const maybe = bin ? it : it.skip;
 
+    maybe("finds the package's own entry file, which Node can start on every system", () => {
+      expect(path.basename(bin)).toBe("openclaw.mjs");
+    });
+
     // The installed OpenClaw CLI mutes its own stdout (including `--json`) when
     // it sees VITEST in the environment — it is itself vitest-tested. The real
     // deploy box never sets VITEST, so these integration tests spawn the probe
