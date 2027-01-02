@@ -2,7 +2,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { execFileSync, execSync } = require("child_process");
-const { kIsWindows } = require("../helpers/platforms");
+const { kIsWindows, itOnUnix } = require("../helpers/platforms");
 
 // Where `alphaclaw start` puts the binaries it provides (git auth shim,
 // systemctl shim, gog): /usr/local/bin for a root install, <root>/bin first on
@@ -190,7 +190,7 @@ Module._load = function patchedLoad(request, parent) {
     expect(fs.existsSync(path.join(managedBin, "gog"))).toBe(true);
   });
 
-  it("root: links a tool kept in the state dir's bin into /usr/local/bin and records it in the boot report", () => {
+  itOnUnix("Windows has no root and no /usr/local/bin")("root: links a tool kept in the state dir's bin into /usr/local/bin and records it in the boot report", () => {
     const stateBin = path.join(rootDir, ".openclaw", "bin");
     fs.mkdirSync(stateBin, { recursive: true });
     fs.writeFileSync(path.join(stateBin, "alphaclaw-test-persistent-tool"), "#!/bin/sh\n", { mode: 0o755 });

@@ -2,6 +2,7 @@ const { execFileSync, spawnSync } = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { kIsWindows } = require("../helpers/platforms");
 
 const { acquireWriterLock } = require("../../lib/cli/git-writer-lock");
 
@@ -134,7 +135,7 @@ describe("bin/alphaclaw git-sync (issue #140)", () => {
       maxBuffer: 64 * 1024 * 1024,
     });
     expect(pushed.trim().split("\n")).toHaveLength(15_001);
-  }, 120_000);
+  }, kIsWindows ? 400_000 : 120_000); // Windows writes many small files slowly.
 
   it("rejects an unknown trigger and non-numeric budgets as usage errors (exit 2)", () => {
     expect(runCli(["-m", "sync", "--trigger", "cron"]).status).toBe(2);

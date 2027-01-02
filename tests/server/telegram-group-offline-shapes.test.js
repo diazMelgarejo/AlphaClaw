@@ -1,6 +1,7 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { kIsWindows } = require("../helpers/platforms");
 const { pathToFileURL } = require("url");
 
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "alphaclaw-tg-offline-shapes-"));
@@ -60,7 +61,15 @@ beforeAll(async () => {
   openclaw = Object.fromEntries(modules.flatMap((mod) => Object.values(mod)).filter((value) => typeof value === "function").map((fn) => [fn.name, fn]));
   for (const fn of kOpenClawFunctions) expect(openclaw[fn], fn + " in the pinned OpenClaw").toBeTypeOf("function");
 }, 120000);
-afterAll(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
+afterAll(() => {
+  try {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  } catch (error) {
+    // The loaded OpenClaw modules keep a file open, and Windows deletes no
+    // open file. The run's own temp folder is removed at the end.
+    if (!kIsWindows) throw error;
+  }
+});
 
 const accessOf = async (cfg, { accountId, groupId, senderId, topicId }) => {
   const telegramCfg = openclaw.mergeTelegramAccountConfig(cfg, accountId);

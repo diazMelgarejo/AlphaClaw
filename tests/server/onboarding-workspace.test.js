@@ -395,7 +395,7 @@ describe("server/onboarding/workspace bootstrap prompt sync", () => {
         if (file === toPosixPath(kGoogleStatePath)) return googleState;
         throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
       }),
-      existsSync: vi.fn((target) => target === kGoogleStatePath),
+      existsSync: vi.fn((target) => toPosixPath(target) === toPosixPath(kGoogleStatePath)),
       // No renameSync on this mock: writeFileAtomic degrades to a plain
       // writeFileSync at the final path.
       writeFileSync: vi.fn((target) => {

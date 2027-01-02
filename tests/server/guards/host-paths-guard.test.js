@@ -61,7 +61,7 @@ describe("tests/setup-host-paths-guard", () => {
 
     fs.rmSync(target);
     fs.symlinkSync("/usr/bin/git", target);
-    expect(fingerprintHostPath(target)).toBe(`symlink:${path.normalize("/usr/bin/git")}`);
+    expect(fingerprintHostPath(target)).toBe(`symlink:${path.resolve("/usr/bin/git")}`);
 
     fs.rmSync(target);
     expect(fingerprintHostPath(target)).toBe("absent");

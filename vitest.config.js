@@ -41,7 +41,9 @@ export default defineConfig({
     globalSetup: ["tests/setup-tmpdir.js", "tests/setup-host-paths-guard.js", "tests/setup-relay-default.js"],
     // Tests that touch the openclaw plugin-sdk pay a >5s dynamic-import cost
     // on first load per worker, which flakes under parallel machine load.
-    testTimeout: 30000,
+    // Windows starts programs and deletes files several times more slowly.
+    testTimeout: process.platform === "win32" ? 90000 : 30000,
+    hookTimeout: process.platform === "win32" ? 60000 : 10000,
     // One fork per core oversubscribes the machine: fork spawn + transform +
     // import overhead dominates, and the induced load makes time-dependent
     // tests flake (supertest socket hangs, mockResolvedValueOnce queue

@@ -436,7 +436,7 @@ describe("a hold never claims a stopped gateway that still serves", () => {
     const first = setup({ holdFilePath });
     first.guard.onListening({ generation: 1, line: kWithout });
     await flush();
-    const second = setup({ holdFilePath, serving: true });
+    const second = setup({ holdFilePath, serving: true, fsImpl: kPrivateFs });
     second.guard.start();
     await second.world.advance(6 * 1000);
     expect(second.world.stops).toHaveLength(1);
@@ -762,7 +762,7 @@ describe("hardening: the hold and the webhook gate under repeated failures and r
     before.world.nowMs += 31 * 1000;
     await before.guard.checkRunning();
     expect(await before.guard.retry()).toMatchObject({ ok: false, reason: "probe_missing" });
-    const { guard, world } = setup({ holdFilePath, pluginsList: serviceFailed, serving: false });
+    const { guard, world } = setup({ holdFilePath, pluginsList: serviceFailed, serving: false, fsImpl: kPrivateFs });
     guard.start();
     expect(guard.isHeld()).toBe(true);
     expect(await guard.retry()).toMatchObject({ ok: true });
@@ -783,7 +783,7 @@ describe("hardening: the hold and the webhook gate under repeated failures and r
     const first = before.guard.getStatus().hold;
     expect(await before.guard.retry()).toMatchObject({ ok: true });
     expect(fs.existsSync(holdFilePath)).toBe(true);
-    const { guard, world } = setup({ holdFilePath, pluginsList: serviceFailed, serving: false });
+    const { guard, world } = setup({ holdFilePath, pluginsList: serviceFailed, serving: false, fsImpl: kPrivateFs });
     guard.start();
     expect(guard.isHeld()).toBe(false);
     expect(guard.launchGate()).toBeNull();
@@ -826,7 +826,7 @@ describe("hardening: the hold and the webhook gate under repeated failures and r
       autoRetries: 0,
       nextAutoRetryAt: at + 30 * 60 * 1000,
     }), { mode: 0o600 });
-    const { guard, world } = setup({ holdFilePath, pluginsList: serviceFailed, serving: false });
+    const { guard, world } = setup({ holdFilePath, pluginsList: serviceFailed, serving: false, fsImpl: kPrivateFs });
     guard.start();
     expect(guard.isHeld()).toBe(true);
     expect(await guard.retry()).toMatchObject({ ok: true });

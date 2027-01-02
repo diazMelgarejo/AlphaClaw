@@ -5,7 +5,9 @@ const { execFileSync } = require("child_process");
 const { pickupScratchFile, storeGuestFile, removeGuestFile } = require("../../lib/server/guest-writes/files");
 
 const kMember = "mfedcba9876543210";
-const uid = process.getuid();
+const { describeOnUnix, expectMode } = require("../helpers/platforms");
+
+const uid = process.getuid?.();
 let root;
 let scratch;
 
@@ -28,7 +30,7 @@ const refusedFor = (fn) => {
   return null;
 };
 
-describe("guest file pickup", () => {
+describeOnUnix("a guest member is a Unix user, and the pickup reads /proc or macOS paths")("guest file pickup", () => {
   it("reads a plain file the member owns", () => {
     const file = path.join(scratch, "notes.txt");
     fs.writeFileSync(file, "hello");
@@ -79,10 +81,10 @@ describe("guest file pickup", () => {
     const filesDir = path.join(root, "guest-files");
     const rel = storeGuestFile({ filesDir, groupSlug: "g0123456789abcdef", memberSlug: kMember, saveId: "0123456789abcdef", picked: { name: ".hidden a b.txt", buffer: Buffer.from("x"), sha256: "ab".repeat(32) } });
     const target = path.join(filesDir, rel);
-    expect(rel.startsWith("g0123456789abcdef/" + kMember + "/")).toBe(true);
+    expect(rel.startsWith(path.join("g0123456789abcdef", kMember) + path.sep)).toBe(true);
     expect(path.basename(target)).toBe("0123456789abcdef-hidden_a_b.txt");
-    expect(fs.statSync(target).mode & 0o777).toBe(0o600);
-    expect(fs.statSync(path.dirname(target)).mode & 0o777).toBe(0o700);
+    expectMode(target, 0o600);
+    expectMode(path.dirname(target), 0o700);
     expect(removeGuestFile({ filesDir, rel })).toBe(true);
     expect(fs.existsSync(target)).toBe(false);
   });

@@ -169,7 +169,7 @@ describe("relay engine sidecar entry", () => {
       startAfter: "manual",
       restart: "always",
       inheritEnv: false,
-      command: ["/data/relay/bin/relaycast-engine-12.8.0-linux-x64", "--db", "/data/relay/relaycast.db", "--port", "18787"],
+      command: [path.normalize("/data/relay/bin/relaycast-engine-12.8.0-linux-x64"), "--db", path.normalize("/data/relay/relaycast.db"), "--port", "18787"],
     });
     expect(entry.env).toEqual({
       HOME: "/data/relay",

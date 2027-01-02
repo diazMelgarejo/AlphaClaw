@@ -106,7 +106,7 @@ const createBaseDeps = ({ onboarded = false, hasCodexOauth = false } = {}) => {
 // Import temp dirs are real host paths, compared as written; only the fake
 // "/tmp/openclaw" tree needs its separators converted, and on Windows the
 // drive letter that path.resolve adds dropped.
-const appFs = (fsMock) => {
+const appFs = (fsMock, { rawTempDir = true } = {}) => {
   const posix = posixFs(fsMock);
   if (posix === fsMock) return fsMock;
   const madeUp = posixFs(fsMock, { stripDrive: true });
@@ -114,7 +114,7 @@ const appFs = (fsMock) => {
     get: (target, name) => {
       if (typeof Reflect.get(target, name) !== "function") return target[name];
       return (first, ...rest) =>
-        String(first).startsWith(os.tmpdir())
+        rawTempDir && String(first).startsWith(os.tmpdir())
           ? target[name](first, ...rest)
           : (/^[A-Za-z]:[\\/]tmp[\\/]/.test(String(first)) ? madeUp : posix)[name](first, ...rest);
     },
@@ -124,8 +124,7 @@ const appFs = (fsMock) => {
 const createApp = (deps) => {
   const app = express();
   app.use(express.json());
-  const wrapFs = deps.usesPosixTempDir ? posixFs : appFs;
-  registerOnboardingRoutes({ app, ...deps, fs: wrapFs(deps.fs) });
+  registerOnboardingRoutes({ app, ...deps, fs: appFs(deps.fs, { rawTempDir: !deps.usesPosixTempDir }) });
   return app;
 };
 

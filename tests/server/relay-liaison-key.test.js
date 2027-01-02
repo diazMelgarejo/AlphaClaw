@@ -130,7 +130,8 @@ describe("relay liaison key (GST-2323 PR4)", () => {
     expect(readRelayConfig({ env: { ALPHACLAW_RELAY_TRUSTED_BINDING_KEYS: out.env_entry } }).trustedBindingKeys[kAgent].fingerprint).toBe(metadata.relay_key);
     const run = await ctx.deliver(kAgent, metadata);
     expect(ctx.bridgeStore.get(run.messageId)).toMatchObject({ trust: "delegate", pinnedBinding: kAgent, keyAuth: metadata.relay_key });
-    for (const [label, toolName, params] of ctx.highRiskCalls) expect(ctx.call(run, toolName, params), label).toEqual({});
+    // The relay guard reads only POSIX paths.
+    if (!kIsWindows) for (const [label, toolName, params] of ctx.highRiskCalls) expect(ctx.call(run, toolName, params), label).toEqual({});
     expect(await ctx.call(run, "secrets", { action: "list" })).toEqual({});
     expect(ctx.confirmationCount()).toBe(0);
     ctx.confirmations.tick();
