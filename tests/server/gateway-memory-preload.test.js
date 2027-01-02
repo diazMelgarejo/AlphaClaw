@@ -12,6 +12,18 @@ const { telemetryDirectory } = require("../../lib/server/gateway-memory/telemetr
 const { withOpenclawStartupEnv, ensureOpenclawStartupEnv } = require("../../lib/server/openclaw-runtime-env");
 const { filterGatewayChildEnv } = require("../../lib/server/gateway-env-policy");
 
+// The preload looks for the gateway once a second, so the first sample comes
+// after about that long, and later on a busy machine. Ask until it is there.
+const kReadFirstSample = ({ identityModule, readerModule }) => `
+  const identity=require(${JSON.stringify(identityModule)}).getProcessIdentity(process.pid);
+  const readTelemetry=()=>require(${JSON.stringify(readerModule)}).readGatewayTelemetry({identity,stateDir:process.env.OPENCLAW_STATE_DIR});
+  const giveUpAt=Date.now()+15000;
+  let telemetry=readTelemetry();
+  while(telemetry.status!=='fresh'&&Date.now()<giveUpAt){
+    await new Promise(resolve=>setTimeout(resolve,100));
+    telemetry=readTelemetry();
+  }`;
+
 describe("gateway memory preload boundary", () => {
   let temporary;
   beforeEach(() => { temporary = fs.mkdtempSync(path.join(os.tmpdir(), "gateway-preload-")); });
@@ -113,19 +125,17 @@ if(!process.env.FIXTURE_WORKER){
   process.title='openclaw';
   await new Promise(resolve=>setTimeout(resolve,10));
   process.title='openclaw-gateway';
-  await new Promise(resolve=>setTimeout(resolve,1400));
-  const identity=require(${JSON.stringify(identityModule)}).getProcessIdentity(process.pid);
-  const telemetry=require(${JSON.stringify(readerModule)}).readGatewayTelemetry({identity,stateDir:process.env.OPENCLAW_STATE_DIR});
+  ${kReadFirstSample({ identityModule, readerModule })}
   const child=spawnSync(process.execPath,['-e','process.stdout.write(process.env.NODE_OPTIONS||"")'],{encoding:'utf8'});
   const workerOptions=await new Promise((resolve,reject)=>{const worker=new Worker(${JSON.stringify(workerSource)},{eval:true});worker.on('message',resolve);worker.on('error',reject);});
   process.stdout.write(JSON.stringify({identity,telemetry,options:process.env.NODE_OPTIONS,childOptions:child.stdout,workerOptions}));
 }
 `);
     const env = withGatewayTelemetryEnv({ ...process.env, NODE_OPTIONS: "--no-warnings", OPENCLAW_STATE_DIR: temporary });
-    const { stdout, stderr } = await execFileAsync(process.execPath, [main, "gateway", verb], { env, timeout: 10000 });
+    const { stdout, stderr } = await execFileAsync(process.execPath, [main, "gateway", verb], { env, timeout: 25000 });
     expect(stderr).toBe("");
     const result = JSON.parse(stdout);
-    expect(result.telemetry.status).toBe("fresh");
+    expect(result.telemetry).toMatchObject({ status: "fresh", reason: null });
     expect(result.telemetry.records[0].heapLimitBytes).toBeGreaterThan(0);
     expect(result.telemetry.records[0].heapUsedBytes).toBeGreaterThan(0);
     expect(result.options).toBe("--no-warnings");
@@ -176,19 +186,17 @@ if(!process.env.FIXTURE_WORKER){
 }else{
   await new Promise(resolve=>setTimeout(resolve,10));
   globalThis[Symbol.for('openclaw.gatewayResourceProfile')]={current:{profile:'lean'}};
-  await new Promise(resolve=>setTimeout(resolve,1400));
-  const identity=require(${JSON.stringify(identityModule)}).getProcessIdentity(process.pid);
-  const telemetry=require(${JSON.stringify(readerModule)}).readGatewayTelemetry({identity,stateDir:process.env.OPENCLAW_STATE_DIR});
+  ${kReadFirstSample({ identityModule, readerModule })}
   const child=spawnSync(process.execPath,['-e','process.stdout.write(process.env.NODE_OPTIONS||"")'],{encoding:'utf8'});
   const workerOptions=await new Promise((resolve,reject)=>{const worker=new Worker(${JSON.stringify(workerSource)},{eval:true});worker.on('message',resolve);worker.on('error',reject);});
   process.stdout.write(JSON.stringify({identity,telemetry,options:process.env.NODE_OPTIONS,childOptions:child.stdout,workerOptions}));
 }
 `);
     const env = withGatewayTelemetryEnv({ ...process.env, NODE_OPTIONS: "--no-warnings", OPENCLAW_STATE_DIR: temporary });
-    const { stdout, stderr } = await execFileAsync(process.execPath, [main, "gateway", "run"], { env, timeout: 10000 });
+    const { stdout, stderr } = await execFileAsync(process.execPath, [main, "gateway", "run"], { env, timeout: 25000 });
     expect(stderr).toBe("");
     const result = JSON.parse(stdout);
-    expect(result.telemetry.status).toBe("fresh");
+    expect(result.telemetry).toMatchObject({ status: "fresh", reason: null });
     expect(result.telemetry.records[0].heapLimitBytes).toBeGreaterThan(0);
     expect(result.telemetry.records[0].heapUsedBytes).toBeGreaterThan(0);
     expect(result.options).toBe("--no-warnings");

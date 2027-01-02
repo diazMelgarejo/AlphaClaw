@@ -113,6 +113,7 @@ describe("legacy OpenClaw worker pool sizing cap", () => {
     ["2026.10.10", { cpus: 32, transcriptWorkers: 8, brokerWorkers: 4, computeLimit: 31, computeClass: 4 }],
   ])("sizes the pools of a respawned %s gateway on a 32-CPU host like openclaw#169110", async (version, expected) => {
     const pkg = path.join(temporary, "openclaw");
+    const cpus = path.join(temporary, "cpus.cjs");
     writePackage(pkg, version, `import {spawn} from 'node:child_process';
 if(!process.env.FIXTURE_CHILD){
   const child=spawn(process.execPath,process.argv.slice(1),{env:{...process.env,FIXTURE_CHILD:'1'},stdio:'inherit'});
@@ -120,14 +121,15 @@ if(!process.env.FIXTURE_CHILD){
 }else{
   ${kReportSizing}
   process.title='openclaw-gateway';
-  await new Promise(resolve=>setTimeout(resolve,1300));
+  // The preload removes its own option on its next look, once a second.
+  const giveUpAt=Date.now()+15000;
+  while(process.env.NODE_OPTIONS!==${JSON.stringify(`--require=${cpus}`)}&&Date.now()<giveUpAt) await new Promise(resolve=>setTimeout(resolve,100));
   process.stdout.write(JSON.stringify({...report, options: process.env.NODE_OPTIONS}));
 }
 `);
-    const cpus = path.join(temporary, "cpus.cjs");
     fs.writeFileSync(cpus, 'const os=require("node:os");os.availableParallelism=()=>32;require("node:module").syncBuiltinESMExports();');
     const env = withGatewayTelemetryEnv({ ...process.env, NODE_OPTIONS: `--require=${cpus}`, OPENCLAW_STATE_DIR: temporary });
-    const { stdout, stderr } = await execFileAsync(process.execPath, [path.join(pkg, "openclaw.mjs"), "gateway", "run"], { env, timeout: 10000 });
+    const { stdout, stderr } = await execFileAsync(process.execPath, [path.join(pkg, "openclaw.mjs"), "gateway", "run"], { env, timeout: 25000 });
     expect(stderr).toBe("");
     expect(JSON.parse(stdout)).toEqual({ ...expected, options: `--require=${cpus}` });
   });
