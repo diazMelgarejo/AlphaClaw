@@ -14,8 +14,15 @@ const { itOnUnix } = require("../helpers/platforms");
 const foldName = (name) => name.normalize("NFC").toUpperCase().toLowerCase();
 const onDisk = (file) => {
   const parts = path.resolve(String(file)).split("/").filter(Boolean);
+  // The folders above the fixture are known. Listing them is slow: late in a
+  // full run the temp folder holds thousands of other tests' folders.
+  const above = base.split("/").filter(Boolean);
   let at = "/";
-  for (const part of parts) {
+  for (const [index, part] of parts.entries()) {
+    if (index < above.length && at === path.join("/", ...above.slice(0, index)) && foldName(part) === foldName(above[index])) {
+      at = path.join(at, above[index]);
+      continue;
+    }
     let found = part;
     try {
       const names = fs.readdirSync(at);

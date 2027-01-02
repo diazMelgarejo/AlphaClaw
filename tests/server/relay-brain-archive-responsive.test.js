@@ -13,6 +13,10 @@ const { buildEntries } = require("./helpers/relay-archive-entries");
 const { createRelayMasker, collectRelaySecrets } = require("../../lib/server/relay/mask");
 const { kIsWindows } = require("../helpers/platforms");
 
+// These tests run a pass once for every place it can stop. A Windows runner
+// needs about ten times as long for the files and databases of each pass.
+const kEveryTurnMs = kIsWindows ? 400_000 : 120_000;
+
 // Render restarts a service whose /health check takes 5,000 ms. An archive
 // pass shares the thread that answers it, so the longest stretch it computes
 // without a turn has to stay far below that. That is measured in the main
@@ -672,7 +676,7 @@ describe("relay brain archive: settings that change at any turn", () => {
   const conversation = { relayAgent: "box-agent", relayPeer: "capy-peer", conversationId: "conv1" };
   const values = ["amber-river-11", "amber-river-11-stone-22", "stone-22-cobalt-33", "xx-amber-river-11-stone-22-yy", "violet-44"];
 
-  it.each([0, 1])("sends only pages cleaned with every setting there is (group %i)", { timeout: 120000 }, async (group) => {
+  it.each([0, 1])("sends only pages cleaned with every setting there is (group %i)", { timeout: kEveryTurnMs }, async (group) => {
     const setImmediateBefore = globalThis.setImmediate;
     let clock = 0;
     const now = vi.spyOn(performance, "now").mockImplementation(() => (clock += 1000));
@@ -848,7 +852,7 @@ describe("relay brain archive: a pass cut short by a restart", () => {
     expect(ctx.warnings).toEqual([]);
   });
 
-  it("stopped at any turn, it sends the page it is making and no other, and what expires before the next start is on it", { timeout: 120000 }, async () => {
+  it("stopped at any turn, it sends the page it is making and no other, and what expires before the next start is on it", { timeout: kEveryTurnMs }, async () => {
     const stops = [];
     for (let stopAt = 1; ; stopAt += 1) {
       await setupDue({ count: 10, chars: 60 * 1024 });
@@ -880,7 +884,7 @@ describe("relay brain archive: a pass cut short by a restart", () => {
     expect(new Set(stops)).toEqual(new Set([0, 1, 2]));
   });
 
-  it("ended without a stop at any turn before its first put, it has planned and written nothing, so retention meanwhile strands no message", async () => {
+  it("ended without a stop at any turn before its first put, it has planned and written nothing, so retention meanwhile strands no message", { timeout: kEveryTurnMs }, async () => {
     for (let endAt = 1; ; endAt += 1) {
       await setupDue({ count: 5, chars: 60 * 1024 });
       let sent = 0;

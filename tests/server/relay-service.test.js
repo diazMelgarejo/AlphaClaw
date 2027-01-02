@@ -172,8 +172,8 @@ describe("relay engine sidecar entry", () => {
       command: [path.normalize("/data/relay/bin/relaycast-engine-12.8.0-linux-x64"), "--db", path.normalize("/data/relay/relaycast.db"), "--port", "18787"],
     });
     expect(entry.env).toEqual({
-      HOME: "/data/relay",
-      RELAYCAST_INTERNAL_SECRET_FILE: "/data/relay/internal.secret",
+      HOME: path.normalize("/data/relay"),
+      RELAYCAST_INTERNAL_SECRET_FILE: path.normalize("/data/relay/internal.secret"),
       RELAYCAST_PUBLIC_WORKSPACE_CREATE: "false",
       RELAYCAST_MESSAGE_TTL_DAYS: "90",
     });

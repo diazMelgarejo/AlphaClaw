@@ -1848,7 +1848,9 @@ describe("server/routes/browse git helpers", () => {
     expect(versionResult.exitCode).toBe(0);
     expect(versionResult.stdout).toContain("git version");
 
-    const failResult = await runGitCommand(["definitely-not-a-command"], rootDir);
+    // An unknown option fails at once. For an unknown command Git first looks
+    // through all of PATH, which takes longer than the limit on a slow machine.
+    const failResult = await runGitCommand(["--definitely-not-an-option"], rootDir);
     expect(failResult.ok).toBe(false);
     expect(failResult.error).toBeTruthy();
   });
