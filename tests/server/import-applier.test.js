@@ -7,6 +7,7 @@ const {
   alignHookTransforms,
   applySecretExtraction,
 } = require("../../lib/server/onboarding/import/import-applier");
+const { posixFs, toPosixPath } = require("../helpers/posix-paths");
 
 const kTempDirs = [];
 
@@ -541,7 +542,7 @@ describe("import-applier alignHookTransforms edge cases", () => {
     const configPath = path.join(baseDir, "openclaw.json");
     const files = new Map([
       [
-        configPath,
+        toPosixPath(configPath),
         JSON.stringify({
           hooks: {
             mappings: [
@@ -563,12 +564,13 @@ describe("import-applier alignHookTransforms edge cases", () => {
       "legacy.mjs",
     );
     const sourceRoot = path.join(baseDir, "hooks", "transforms", "_backup");
-    const mockFs = {
+    // The tree is made up, so drop the separators and drive Windows adds.
+    const mockFs = posixFs({
       readFileSync: (p) => {
         if (files.has(p)) return files.get(p);
         throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
       },
-      existsSync: (p) => p === actualAbsolutePath || p === sourceRoot,
+      existsSync: (p) => p === toPosixPath(actualAbsolutePath) || p === toPosixPath(sourceRoot),
       mkdirSync: vi.fn(),
       renameSync: vi.fn((from, to) => {
         if (writes.has(from)) {
@@ -577,7 +579,7 @@ describe("import-applier alignHookTransforms edge cases", () => {
         }
       }),
       writeFileSync: (p, content) => writes.set(p, content),
-    };
+    }, { stripDrive: true });
 
     const result = alignHookTransforms({
       fs: mockFs,
@@ -593,8 +595,8 @@ describe("import-applier alignHookTransforms edge cases", () => {
       "_backup",
       "_backup-transform.mjs",
     );
-    expect(writes.get(shimPath)).toContain('from "./_backup/legacy.mjs"');
-    const updatedConfig = JSON.parse(writes.get(configPath));
+    expect(writes.get(toPosixPath(shimPath))).toContain('from "./_backup/legacy.mjs"');
+    const updatedConfig = JSON.parse(writes.get(toPosixPath(configPath)));
     expect(updatedConfig.hooks.mappings[0].transform.module).toBe(
       "_backup/_backup-transform.mjs",
     );
@@ -900,7 +902,8 @@ describe("import-applier alignHookTransforms traversal containment (H3)", () => 
       expect(res).toEqual({ ok: true });
       const copiedLink = path.join(targetDir, "skills", "note-link.txt");
       expect(fs.lstatSync(copiedLink).isSymbolicLink()).toBe(true);
-      expect(fs.readlinkSync(copiedLink)).toBe("../shared/note.txt");
+      // Windows stores a link target with its own separator.
+      expect(fs.readlinkSync(copiedLink)).toBe(["..", "shared", "note.txt"].join(path.sep));
 
       // Case 2: promoteCloneContentsToExistingTarget EXDEV -> movePath on top-level symlink
       const tempDir2 = createTempDir();
@@ -917,7 +920,7 @@ describe("import-applier alignHookTransforms traversal containment (H3)", () => 
       expect(res2).toEqual({ ok: true });
       const mergedLink = path.join(existingTarget, "top-link.txt");
       expect(fs.lstatSync(mergedLink).isSymbolicLink()).toBe(true);
-      expect(fs.readlinkSync(mergedLink)).toBe("./real.txt");
+      expect(fs.readlinkSync(mergedLink)).toBe([".", "real.txt"].join(path.sep));
     });
 
     it("refuses escaping relative, absolute, and chained symlinks on EXDEV copy and merge without copying host bytes", () => {

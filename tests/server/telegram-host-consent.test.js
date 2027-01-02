@@ -22,6 +22,7 @@ const {
   runTelegramHostConsentHook,
   createEnvHostConsentHook,
 } = require("../../lib/server/telegram-host-consent");
+const { itOnUnix } = require("../helpers/platforms");
 
 const kOwner = "11001";
 const kPersonA = "22001";
@@ -167,7 +168,7 @@ describe("ALPHACLAW_TELEGRAM_HOST_CONSENT_HOOK validation and execution", () => 
     expect(deps.execFileImpl).not.toHaveBeenCalled();
   });
 
-  it("executes a real out-of-tree script via execFile with JSON on stdin, minimal env, and never logs people or env values", async () => {
+  itOnUnix("Windows has no execute bit")("executes a real out-of-tree script via execFile with JSON on stdin, minimal env, and never logs people or env values", async () => {
     const hookDir = fs.mkdtempSync(path.join(os.tmpdir(), "alphaclaw-hook-real-"));
     const scriptPath = path.join(hookDir, "consent-hook.sh");
     const capturePath = path.join(hookDir, "captured.json");

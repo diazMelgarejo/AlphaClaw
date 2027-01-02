@@ -9,6 +9,7 @@ const { createMembersStore } = require("../../lib/server/db/auth/members");
 const { createSignInsStore, kFailureWritesPerMinute, kMaxListed } = require("../../lib/server/db/auth/sign-ins");
 const { createLoginThrottle } = require("../../lib/server/login-throttle");
 const { registerAuthRoutes } = require("../../lib/server/routes/auth");
+const { expectMode } = require("../helpers/platforms");
 
 const kMinute = 60_000;
 const kDay = 24 * 60 * kMinute;
@@ -104,7 +105,7 @@ describe("the sign-in list", () => {
     store.record({ result: "signed_in", ip: "100.64.0.1", browser: "a", actor: "owner" });
     for (const suffix of ["", "-wal", "-shm"]) {
       const file = path.join(rootDir, "db", `auth.db${suffix}`);
-      if (fs.existsSync(file)) expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+      if (fs.existsSync(file)) expectMode(file, 0o600);
     }
   });
 

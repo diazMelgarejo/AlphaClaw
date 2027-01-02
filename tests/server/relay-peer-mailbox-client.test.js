@@ -19,6 +19,7 @@ const {
   createMailboxWebhookVerifier,
 } = require("../../lib/server/relay/peer-mailbox");
 const { createMailboxTestServer } = require("./helpers/relay-v2-mailbox-test-server");
+const { kIsWindows, expectMode } = require("../helpers/platforms");
 
 const waitUntil = async (predicate, { timeoutMs = 4_000, intervalMs = 20 } = {}) => {
   const deadline = Date.now() + timeoutMs;
@@ -28,6 +29,10 @@ const waitUntil = async (predicate, { timeoutMs = 4_000, intervalMs = 20 } = {})
   }
   throw new Error(`Timed out after ${timeoutMs}ms waiting for condition`);
 };
+
+// Every key file on Windows looks readable by all, so the CLI needs its
+// loose-mode flag there.
+const kKeyModeArgs = kIsWindows ? ["--allow-loose-key-mode"] : [];
 
 describe("relay-v2-mailbox-1 peer-mailbox client, SSE, durable state & CLI", () => {
   let tmpDir;
@@ -165,8 +170,7 @@ describe("relay-v2-mailbox-1 peer-mailbox client, SSE, durable state & CLI", () 
     const env = await setupTwoPeers({ requireE2ee: true, heartbeatMs: 80 });
 
     // Local SQLite state file must be mode 0600.
-    const statA = fs.statSync(env.storeAPath);
-    expect(statA.mode & 0o777).toBe(0o600);
+    expectMode(env.storeAPath, 0o600);
 
     // 1. Plaintext send fails closed locally when client requireE2ee=true.
     await expect(
@@ -468,7 +472,7 @@ describe("relay-v2-mailbox-1 peer-mailbox client, SSE, durable state & CLI", () 
     const xKeyB = path.join(tmpDir, "cli-b.x25519.pem");
 
     const runCli = async (args) => {
-      const { stdout } = await execFileAsync(process.execPath, [cliPath, ...args], { encoding: "utf8" });
+      const { stdout } = await execFileAsync(process.execPath, [cliPath, ...args, ...kKeyModeArgs], { encoding: "utf8" });
       return JSON.parse(stdout);
     };
 
@@ -476,7 +480,7 @@ describe("relay-v2-mailbox-1 peer-mailbox client, SSE, durable state & CLI", () 
     const genXA = await runCli(["keygen-x25519", "--out-key-file", xKeyA]);
     const genEdB = await runCli(["keygen-ed25519", "--out-key-file", edKeyB]);
     const genXB = await runCli(["keygen-x25519", "--out-key-file", xKeyB]);
-    expect(fs.statSync(edKeyA).mode & 0o777).toBe(0o600);
+    expectMode(edKeyA, 0o600);
 
     const bindA = await runCli([
       "sign-keybind",
@@ -593,17 +597,20 @@ describe("relay-v2-mailbox-1 peer-mailbox client, SSE, durable state & CLI", () 
     const looseBearer = path.join(tmpDir, "loose.token");
     fs.writeFileSync(looseBearer, "bearer-test-val\n", { mode: 0o644 });
     fs.chmodSync(looseBearer, 0o644);
-    await expect(
-      runCli([
-        "status",
-        "--relay-url",
-        baseUrl,
-        "--principal",
-        "peer-b",
-        "--bearer-token-file",
-        looseBearer,
-      ]),
-    ).rejects.toThrow(/0600|group\/world/);
+    // Windows has no mode that could make the token file loose.
+    if (!kIsWindows) {
+      await expect(
+        runCli([
+          "status",
+          "--relay-url",
+          baseUrl,
+          "--principal",
+          "peer-b",
+          "--bearer-token-file",
+          looseBearer,
+        ]),
+      ).rejects.toThrow(/0600|group\/world/);
+    }
   });
 
   it("enforces inbound recipient binding, key-pin overwrite protection, e2ee string parity, and state-store invariants", async () => {
@@ -1276,6 +1283,7 @@ describe("relay-v2-mailbox-1 peer-mailbox client, SSE, durable state & CLI", () 
         "--to", "peer-b",
         "--logical-key", "cli-stateless-key",
         "--text", "hello",
+        ...kKeyModeArgs,
       ]),
     ).rejects.toThrow(/logicalKey requires a stateStore/i);
 
@@ -1286,6 +1294,7 @@ describe("relay-v2-mailbox-1 peer-mailbox client, SSE, durable state & CLI", () 
       "--principal", "peer-a",
       "--ed25519-key-file", edKeyFile,
       "--x25519-pubkey", dashXPub,
+      ...kKeyModeArgs,
     ]);
     const parsedBind = JSON.parse(bindOut);
     expect(parsedBind.ok).toBe(true);
@@ -1373,6 +1382,8 @@ describe("relay-v2-mailbox-1 peer-mailbox client, SSE, durable state & CLI", () 
     }
 
     const { stdout: packJson } = await execFileAsync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], {
+      // npm is a .cmd file on Windows, which only a shell can start.
+      shell: kIsWindows,
       cwd: path.resolve(__dirname, "../.."),
       timeout: 60_000,
     });

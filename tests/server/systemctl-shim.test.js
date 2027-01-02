@@ -2,6 +2,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { spawnSync } = require("child_process");
+const { itOnUnix } = require("../helpers/platforms");
 
 const kShimPath = path.resolve(__dirname, "../../lib/scripts/systemctl");
 const kGatewayPattern = "openclaw[^ ]* gateway";
@@ -205,7 +206,7 @@ describe("lib/scripts/systemctl unit scoping", () => {
     }
   });
 
-  it("allows valid OpenClaw and AlphaClaw gateway units with flags before or after the verb", () => {
+  itOnUnix("the shim is a shell script")("allows valid OpenClaw and AlphaClaw gateway units with flags before or after the verb", () => {
     const validUnits = [
       "openclaw",
       "openclaw.service",

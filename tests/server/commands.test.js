@@ -4,6 +4,9 @@ const {
   OPENCLAW_DIR,
   GOG_KEYRING_PASSWORD,
 } = require("../../lib/server/constants");
+const { itOnUnix, kIsWindows } = require("../helpers/platforms");
+
+const kFakeIsShell = "the fake openclaw is a shell script";
 const { EventEmitter } = require("events");
 const modulePath = require.resolve("../../lib/server/commands");
 const originalExec = childProcess.exec;
@@ -73,12 +76,19 @@ describe("server/commands", () => {
     });
 
     // Own process group via spawn (exec ignores `detached`); the command text
-    // still runs through /bin/sh unchanged.
+    // still runs through /bin/sh unchanged. Windows runs it through cmd.exe.
+    const [shell, shellArgs, shellOptions] = kIsWindows
+      ? [
+          process.env.ComSpec || "cmd.exe",
+          ["/d", "/s", "/c", '"openclaw nodes status --json"'],
+          { windowsVerbatimArguments: true },
+        ]
+      : ["/bin/sh", ["-c", "openclaw nodes status --json"], { detached: true }];
     expect(spawnMock).toHaveBeenCalledWith(
-      "/bin/sh",
-      ["-c", "openclaw nodes status --json"],
+      shell,
+      shellArgs,
       expect.objectContaining({
-        detached: true,
+        ...shellOptions,
         env: { OPENCLAW_GATEWAY_TOKEN: "token" },
       }),
     );
@@ -485,7 +495,7 @@ describe("server/commands clawCmd timeout kills the whole process group", () => 
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it("execFileCmd hands input to the CLI on stdin, never in argv", async () => {
+  itOnUnix(kFakeIsShell)("execFileCmd hands input to the CLI on stdin, never in argv", async () => {
     writeFakeOpenclaw(`printf '%s\\n' "$@" > "${dir}/argv"\ncat > "${dir}/stdin"\necho stored`);
     delete require.cache[modulePath];
     const { createCommands } = require(modulePath);
@@ -510,7 +520,7 @@ describe("server/commands clawCmd timeout kills the whole process group", () => 
     await expect(execFileCmd("openclaw", ["secrets"], { input: "x" })).rejects.toThrow(/processGroup/);
   });
 
-  it("leaves no openclaw grandchild alive after a timeout", async () => {
+  itOnUnix(kFakeIsShell)("leaves no openclaw grandchild alive after a timeout", async () => {
     writeFakeOpenclaw(`sleep 30 &\necho "$$ $!" > "${dir}/pids"\nwait`);
     const clawCmd = loadClawCmd();
 
@@ -525,7 +535,7 @@ describe("server/commands clawCmd timeout kills the whole process group", () => 
     for (const pid of pids) expect(isAlive(pid)).toBe(false);
   });
 
-  it("SIGKILLs a group that ignores the timeout signal once the grace period ends", async () => {
+  itOnUnix(kFakeIsShell)("SIGKILLs a group that ignores the timeout signal once the grace period ends", async () => {
     writeFakeOpenclaw(
       [
         "trap '' TERM",
@@ -565,7 +575,7 @@ describe("server/commands clawCmd timeout kills the whole process group", () => 
     expect(Date.now() - startedAt).toBeLessThan(5000);
   });
 
-  it("killScope leader keeps the CLI running and writing past the call (WhatsApp QR login)", async () => {
+  itOnUnix(kFakeIsShell)("killScope leader keeps the CLI running and writing past the call (WhatsApp QR login)", async () => {
     // The shell wrapper is the leader; the CLI keeps printing after the call
     // returns (a closed pipe would SIGPIPE it) and only then finishes.
     writeFakeOpenclaw(
@@ -584,7 +594,7 @@ describe("server/commands clawCmd timeout kills the whole process group", () => 
     expect(await waitFor(() => fs.existsSync(path.join(dir, "marker")), 5000)).toBe(true);
   });
 
-  it("killScope leader keeps the CLI alive where /bin/sh replaces itself with its last command (macOS)", async () => {
+  itOnUnix(kFakeIsShell)("killScope leader keeps the CLI alive where /bin/sh replaces itself with its last command (macOS)", async () => {
     // macOS /bin/sh is bash, which execs the last command of `-c`: the
     // leader kill would then land on the CLI itself.
     writeFakeOpenclaw(`echo QR-BLOCK\nsleep 1\necho linked > "${dir}/marker"`);
@@ -624,7 +634,7 @@ describe("server/commands clawCmd timeout kills the whole process group", () => 
     expect(Date.now() - startedAt).toBeLessThan(5000);
   });
 
-  it("fails an output overflow like exec's maxBuffer (reads as a timeout)", async () => {
+  itOnUnix(kFakeIsShell)("fails an output overflow like exec's maxBuffer (reads as a timeout)", async () => {
     writeFakeOpenclaw(`head -c 5000 /dev/zero | tr '\\0' x\nsleep 30`);
     const clawCmd = loadClawCmd();
 
@@ -638,7 +648,7 @@ describe("server/commands clawCmd timeout kills the whole process group", () => 
     });
   });
 
-  it("stops retaining output past the cap while a TERM-resistant CLI keeps writing", async () => {
+  itOnUnix(kFakeIsShell)("stops retaining output past the cap while a TERM-resistant CLI keeps writing", async () => {
     writeFakeOpenclaw(`trap '' TERM\nwhile :; do head -c 65536 /dev/zero | tr '\\0' x; done`);
     const clawCmd = loadClawCmd();
 
@@ -654,7 +664,7 @@ describe("server/commands clawCmd timeout kills the whole process group", () => 
     expect(result.stdout.length).toBeLessThanOrEqual(100000 + 65536);
   });
 
-  it("counts the output cap in bytes, not characters", async () => {
+  itOnUnix(kFakeIsShell)("counts the output cap in bytes, not characters", async () => {
     // 400 three-byte characters = 1200 bytes > a 1000-byte cap (400 chars < it).
     writeFakeOpenclaw(`printf '中%.0s' $(seq 1 400)\nsleep 30`);
     const clawCmd = loadClawCmd();
@@ -664,7 +674,7 @@ describe("server/commands clawCmd timeout kills the whole process group", () => 
     expect(result).toMatchObject({ ok: false, code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" });
   });
 
-  it("returns a fast command's output unchanged, with no code on success", async () => {
+  itOnUnix(kFakeIsShell)("returns a fast command's output unchanged, with no code on success", async () => {
     writeFakeOpenclaw(`echo "out:$*"\necho err >&2`);
     const clawCmd = loadClawCmd();
 

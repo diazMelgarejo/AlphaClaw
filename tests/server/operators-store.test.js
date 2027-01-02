@@ -11,6 +11,7 @@ const {
   resolveOperatorsPath,
   setOperators,
 } = require("../../lib/server/operators-store");
+const { expectMode } = require("../helpers/platforms");
 
 const createTempOpenclawDir = () =>
   fs.mkdtempSync(path.join(os.tmpdir(), "alphaclaw-operators-test-"));
@@ -35,8 +36,7 @@ describe("server/operators-store", () => {
       ],
     });
     const filePath = resolveOperatorsPath({ openclawDir });
-    const mode = fs.statSync(filePath).mode & 0o777;
-    expect(mode).toBe(0o600);
+    expectMode(filePath, 0o600);
     expect(listOperators({ openclawDir })).toEqual([
       { id: "garry", name: "Garry", email: "g@example.com", avatar: "" },
     ]);

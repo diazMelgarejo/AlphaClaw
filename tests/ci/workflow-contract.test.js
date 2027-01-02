@@ -30,6 +30,8 @@ describe("ci/merge-gate workflow contract", () => {
     );
     expect(ci).not.toMatch(/node-version:.*\b22\b/);
     expect(ci).toMatch(/continue-on-error:\s*\$\{\{\s*matrix\.node-version == 26\s*\}\}/);
+    // The only lane that may fail without failing the run: macOS and Windows count.
+    expect(ci.match(/^\s*continue-on-error:/gm)).toHaveLength(1);
     expect(ci).toMatch(/fail-fast:\s*false/);
     expect(ci).toContain("assert-version-advances.mjs");
     expect(ci).toMatch(/if:\s*github\.event_name == 'pull_request' && matrix\.node-version == 24/);

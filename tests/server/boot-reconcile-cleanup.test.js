@@ -7,6 +7,7 @@ const { createRunStream } = require("../../lib/server/openclaw-run-stream");
 const { createDoctorGuard } = require("../../lib/server/doctor-guard");
 const { processGroupHasWriters } = require("../../lib/server/process-group");
 const { setBootPhase } = require("../../lib/server/boot-phase");
+const { kIsWindows } = require("../helpers/platforms");
 
 const deferred = () => {
   let resolve;
@@ -95,7 +96,8 @@ describe("boot doctor-migration cleanup ownership", () => {
       await childStarted.promise;
       expect(observedOperation.signal.aborted).toBe(false);
       expect(observedOperation.deadlineAt).toBe(observedHold.expiresAt);
-      expect(processGroupHasWriters(pid)).toBe(true);
+      // Windows has no process groups to ask about.
+      if (!kIsWindows) expect(processGroupHasWriters(pid)).toBe(true);
       expect(fs.existsSync(lastGood)).toBe(false);
       successor = lock.acquire("successor").then((release) => {
         successorHold = release;

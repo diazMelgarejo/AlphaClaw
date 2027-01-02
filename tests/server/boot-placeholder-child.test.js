@@ -48,7 +48,8 @@ describe("bin boot placeholder child process", () => {
   let orphanPid = null;
 
   afterEach(async () => {
-    if (child && child.exitCode === null) {
+    // A child that a signal ended has no exit code (always so on Windows).
+    if (child && child.exitCode === null && child.signalCode === null) {
       child.kill("SIGKILL");
       await new Promise((resolve) => child.on("exit", resolve));
     }

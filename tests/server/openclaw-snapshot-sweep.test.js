@@ -16,6 +16,7 @@ const {
   sweepAbandonedSnapshotCopies,
   trackSnapshotCopiesOfRun,
 } = require("../../lib/server/openclaw-snapshot-sweep");
+const { itOnUnix } = require("../helpers/platforms");
 
 const kHour = 60 * 60 * 1000;
 const kUuid = "0f1e2d3c-4b5a-4968-8778-a6b5c4d3e2f1";
@@ -62,9 +63,9 @@ describe("server/openclaw-snapshot-sweep", () => {
   });
 
   it("resolves OpenClaw's staging roots from XDG_CACHE_HOME, else HOME/.cache, plus the per-uid fallback", () => {
-    expect(resolveSnapshotRoots({ HOME: "/srv/root" }, 1000)).toEqual(["/srv/root/.cache/openclaw", "/srv/root/.cache/openclaw-1000"]);
-    expect(resolveSnapshotRoots({ HOME: "/srv/root", XDG_CACHE_HOME: "/srv/cache" }, 1000)[0]).toBe("/srv/cache/openclaw");
-    expect(resolveSnapshotRoots({ HOME: "/srv/root", XDG_CACHE_HOME: "relative" }, 1000)[0]).toBe("/srv/root/.cache/openclaw");
+    expect(resolveSnapshotRoots({ HOME: "/srv/root" }, 1000)).toEqual([path.join("/srv/root", ".cache", "openclaw"), path.join("/srv/root", ".cache", "openclaw-1000")]);
+    expect(resolveSnapshotRoots({ HOME: "/srv/root", XDG_CACHE_HOME: "/srv/cache" }, 1000)[0]).toBe(path.join("/srv/cache", "openclaw"));
+    expect(resolveSnapshotRoots({ HOME: "/srv/root", XDG_CACHE_HOME: "relative" }, 1000)[0]).toBe(path.join("/srv/root", ".cache", "openclaw"));
   });
 
   it("removes old, unheld snapshot directories (v2 and legacy) and logs the bytes freed", () => {
@@ -183,7 +184,7 @@ describe("server/openclaw-snapshot-sweep", () => {
     expect(fs.existsSync(orphan.directory)).toBe(true);
   });
 
-  it("sweeps the per-uid fallback root and an XDG_CACHE_HOME root", () => {
+  itOnUnix("Windows has no user id")("sweeps the per-uid fallback root and an XDG_CACHE_HOME root", () => {
     const xdg = path.join(base, "xdg");
     const uid = process.getuid?.();
     const fallback = makeSnapshot(path.join(xdg, `openclaw-${uid}`), "openclaw-sqlite-readonly-v2-FaLbk1");
@@ -211,7 +212,7 @@ describe("trackSnapshotCopiesOfRun: copies a killed CLI left behind", () => {
     fs.rmSync(base, { recursive: true, force: true });
   });
 
-  it("removes only directories that appeared during the run, once quiet, however young", () => {
+  itOnUnix("needs /proc")("removes only directories that appeared during the run, once quiet, however young", () => {
     const older = makeSnapshot(cacheRoot, "openclaw-sqlite-readonly-v2-OlDer1", { ageMs: 5 * 60_000 });
     const run = trackSnapshotCopiesOfRun({ env, logger, trigger: "doctor-lint-timeout" });
     const left = makeSnapshot(cacheRoot, "openclaw-sqlite-readonly-v2-LeFt01", { ageMs: kKilledRunQuietMs + 1_000 });
@@ -281,7 +282,7 @@ describe("requestGatewayLaunch sweeps abandoned snapshot copies before it spawns
     fs.rmSync(cacheRoot, { recursive: true, force: true });
   });
 
-  it("removes the orphan before spawning the gateway", async () => {
+  itOnUnix("needs /proc")("removes the orphan before spawning the gateway", async () => {
     const orphan = makeSnapshot(cacheRoot, "openclaw-sqlite-readonly-v2-LaUnch");
     let existedAtSpawn = null;
     childProcess.spawn = vi.fn(() => {

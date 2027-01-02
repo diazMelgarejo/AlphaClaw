@@ -508,7 +508,7 @@ describe("relay masker: settings that are never secrets, and naming what was wit
     fs.writeFileSync(path.join(agentDir, "auth-profiles.json"), JSON.stringify({ profiles: { "openai:default": { type: "api_key", key: kKey } } }));
     setProviders({ meta: { auth: "api-key" } }, { gateway: { auth: { password: "api-key" }, notes: "see " + kKey } });
     const mask = createRelayMasker({ rootDir, env: {} });
-    expect(mask.withheldFor(spaced(kKey))).toEqual(["OpenClaw's " + path.join("agents", "main", "agent", "auth-profiles.json")]);
+    expect(mask.withheldFor(spaced(kKey))).toEqual(["OpenClaw's agents/main/agent/auth-profiles.json"]);
     expect(mask.withheldFor(spaced("api-key"))).toEqual(["gateway.auth.password in openclaw.json"]);
   });
 });

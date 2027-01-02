@@ -7,6 +7,7 @@ const {
   kLoginGlobalMaxAttempts,
 } = require("../../lib/server/constants");
 const { getClientKey } = require("../../lib/server/helpers");
+const { expectMode } = require("../helpers/platforms");
 
 const loadAuthRoutes = () => {
   vi.resetModules();
@@ -450,7 +451,7 @@ describe("server/routes/auth legacy sessions (ALPH-71 L-2)", () => {
     const statePath = path.join(tmpDir, "legacy-session.json");
     const first = createStatefulApp("fake-owner-pass", statePath);
     const cookie = await loginCookie(first, "fake-owner-pass");
-    expect(fs.statSync(statePath).mode & 0o777).toBe(0o600);
+    expectMode(statePath, 0o600);
     expect(fs.readFileSync(statePath, "utf8")).not.toContain("fake-owner-pass");
     expect(await protectedStatus(createStatefulApp("fake-owner-pass", statePath), cookie)).toBe(200);
     expect(await protectedStatus(createStatefulApp("fake-changed-pass", statePath), cookie)).toBe(401);

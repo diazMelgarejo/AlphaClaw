@@ -10,6 +10,7 @@ const { createTeamStateStore } = require("../../lib/server/team/state");
 const { createSecretDropApplier, normalizeSecretValue, configReferencesStoreId } = require("../../lib/server/secret-drop/apply");
 const { registerSecretDropRoutes, isSameOriginRequest } = require("../../lib/server/routes/secret-drop");
 const { createTerminalErrorHandler } = require("../../lib/server/terminal-error-handler");
+const { expectMode } = require("../helpers/platforms");
 
 const kCanary = "cnry7Q2xVb9LmZp4Wt8sK3dF";
 const kPrefix = kCanary.slice(0, 8);
@@ -475,7 +476,7 @@ describe("secret drop: reopening, restarts and failures", () => {
     const before = createHarness({ store });
     const { token, id } = await askForLink(before);
     const { csrf } = await openPage(before, token);
-    expect(fs.statSync(store.path).mode & 0o777).toBe(0o600);
+    expectMode(store.path, 0o600);
     expect(fs.readFileSync(store.path, "utf8")).not.toContain(token);
 
     const after = createHarness({ store });

@@ -10,6 +10,7 @@ const {
   resolveBoxAgentName,
 } = require("../../lib/server/relay/provision");
 const { readRelayConfig } = require("../../lib/server/relay/config");
+const { expectMode } = require("../helpers/platforms");
 
 const quiet = { log: () => {}, warn: () => {} };
 
@@ -54,8 +55,8 @@ describe("relay provisioning", () => {
   afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
   it("creates the directory 0700 and the internal secret 0600, once", () => {
-    expect(fs.statSync(paths.dir).mode & 0o777).toBe(0o700);
-    expect(fs.statSync(paths.internalSecretFile).mode & 0o777).toBe(0o600);
+    expectMode(paths.dir, 0o700);
+    expectMode(paths.internalSecretFile, 0o600);
     const secret = fs.readFileSync(paths.internalSecretFile, "utf8");
     expect(secret).toMatch(/^[0-9a-f]{64}$/);
     expect(ensureInternalSecret(paths)).toBe(false);
@@ -66,7 +67,7 @@ describe("relay provisioning", () => {
     const client = createFakeClient();
     const first = await provisionRelay({ client, paths, agentName: "wintermute", engineDbExistedAtStart: false, logger: quiet });
     expect(first).toMatchObject({ workspaceId: "ws1", workspaceKey: "rk_live_1", agentName: "wintermute", agentToken: "at_live_1" });
-    expect(fs.statSync(paths.secretsFile).mode & 0o777).toBe(0o600);
+    expectMode(paths.secretsFile, 0o600);
     expect(readRelaySecrets(paths)).toMatchObject({ version: 1, state: "ready", boxAgent: "wintermute" });
     const second = await provisionRelay({ client, paths, agentName: "wintermute", engineDbExistedAtStart: true, logger: quiet });
     expect(second).toEqual(first);

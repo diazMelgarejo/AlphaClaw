@@ -27,6 +27,7 @@ const {
   appendBootReport,
   writeManagedClaudeMd,
 } = require("../../lib/server/claude-code-local/incident-bundle");
+const { expectMode } = require("../helpers/platforms");
 
 const mkWorkspace = () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "alphaclaw-incident-bundle-"));
@@ -88,7 +89,7 @@ describe("incident-bundle: writeIncidentBundle (fresh)", () => {
     expect(result.path).toBe(path.join(workspace, "INCIDENT-42.md"));
     const text = readText(result.path);
     expect(result.bytes).toBe(bytesOf(text));
-    expect(fs.statSync(result.path).mode & 0o777).toBe(0o600);
+    expectMode(result.path, 0o600);
     expect(logger.warn).not.toHaveBeenCalled();
 
     // Trusted framing outside the block, ONE block that runs to EOF.
@@ -428,7 +429,7 @@ describe("incident-bundle: fail-open", () => {
     const logger = fakeLogger();
     const result = writeFresh("/nowhere/workspace", { fsModule, logger });
     expect(result.ok).toBe(false);
-    expect(result.error).toMatch(/could not write \/nowhere\/workspace\/INCIDENT-42\.md: EACCES/);
+    expect(result.error).toContain(`could not write ${path.join("/nowhere/workspace", "INCIDENT-42.md")}: EACCES`);
     expect(logger.warn).toHaveBeenCalledTimes(1);
     expect(logger.warn.mock.calls[0][0]).toMatch(/^\[incident-bundle\] could not write/);
     expect(fsModule.writeFileSync).toHaveBeenCalled();
@@ -456,7 +457,7 @@ describe("incident-bundle: fail-open", () => {
     const logger = fakeLogger();
     const result = writeManagedClaudeMd({ dirs: { workspace: "/nowhere/workspace" }, fsModule, logger });
     expect(result.ok).toBe(false);
-    expect(result.error).toMatch(/could not write \/nowhere\/workspace\/CLAUDE\.md: EACCES/);
+    expect(result.error).toContain(`could not write ${path.join("/nowhere/workspace", "CLAUDE.md")}: EACCES`);
     expect(logger.warn).toHaveBeenCalledTimes(1);
   });
 });

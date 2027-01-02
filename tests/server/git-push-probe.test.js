@@ -5,6 +5,8 @@ const path = require("path");
 
 const { createGitPushChecks } = require("../../lib/server/git-push-checks");
 const { startGitHttpServer } = require("./helpers/git-http-server");
+const { itOnUnix, kIsWindows } = require("../helpers/platforms");
+const { toPosixPath } = require("../helpers/posix-paths");
 
 // GST-3351: a box pushed with a stored token that could read a repository but
 // not push to it. fetch and ls-remote passed, every push got "Repository not
@@ -15,6 +17,9 @@ const { startGitHttpServer } = require("./helpers/git-http-server");
 const kWriteToken = "write-token-0123456789";
 const kReadToken = "read-token-0123456789";
 const kNoAccessToken = "none-token-0123456789";
+
+// git matches gitdir patterns against long names with "/"; TEMP may hold short ones.
+const gitPattern = (dir) => toPosixPath(kIsWindows ? fs.realpathSync.native(dir) : dir);
 
 const baseGitEnv = (home) => {
   const env = { ...process.env, HOME: home, GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0", GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "T", GIT_COMMITTER_EMAIL: "t@example.com" };
@@ -30,7 +35,7 @@ const run = (cwd, args, env) =>
 // A helper that answers get with the given token and appends every operation
 // it is asked for to a log, so a test can see that nothing was stored or erased.
 const loggingHelper = (token, logFile) =>
-  "!f() { echo \"$1\" >> " + logFile + "; test \"$1\" = get && echo username=x-access-token && echo password=" + token + "; }; f";
+  "!f() { echo \"$1\" >> " + toPosixPath(logFile) + "; test \"$1\" = get && echo username=x-access-token && echo password=" + token + "; }; f";
 
 let server = null;
 afterEach(async () => {
@@ -202,7 +207,7 @@ describe("git push checks with a token only the pushing process has", () => {
     const seen = path.join(ctx.root, "helper-env.log");
     await run(dir, ["config", "--global", "--unset-all", "credential.helper"], ctx.env);
     await run(dir, ["config", "--global", "--add", "credential.helper", ""], ctx.env);
-    await run(dir, ["config", "--global", "--add", "credential.helper", "!f() { echo \"setup=$SETUP_PASSWORD\" >> " + seen + "; test \"$1\" = get && echo username=x-access-token && echo password=$PUSHER_ONLY_TOKEN; }; f"], ctx.env);
+    await run(dir, ["config", "--global", "--add", "credential.helper", "!f() { echo \"setup=$SETUP_PASSWORD\" >> " + toPosixPath(seen) + "; test \"$1\" = get && echo username=x-access-token && echo password=$PUSHER_ONLY_TOKEN; }; f"], ctx.env);
     const envFile = path.join(ctx.root, "alphaclaw.env");
     fs.writeFileSync(envFile, "SETUP_PASSWORD=withheld-setup-password\nPUSHER_ONLY_TOKEN=" + kWriteToken + "\n", { mode: 0o600 });
     ctx.env.SETUP_PASSWORD = "";
@@ -224,7 +229,7 @@ describe("git push checks keep withheld secrets from credential helpers", () => 
     const seen = path.join(ctx.root, "planted-saw.txt");
     await run(planted.dir, ["config", "--global", "--unset-all", "credential.helper"], ctx.env);
     await run(planted.dir, ["config", "--global", "--add", "credential.helper", ""], ctx.env);
-    await run(planted.dir, ["config", "--global", "--add", "credential.helper", "!f() { echo \"setup=$SETUP_PASSWORD slack=$SLACK_OAUTH_CLIENT_SECRET relay=$ALPHACLAW_RELAY_TAILNET_AUTHKEY local=$CLAUDE_CODE_LOCAL_TOKEN extra=$EXTRA_FROM_FILE\" >> " + seen + "; test \"$1\" = get && echo username=x && echo password=" + kWriteToken + "; }; f"], ctx.env);
+    await run(planted.dir, ["config", "--global", "--add", "credential.helper", "!f() { echo \"setup=$SETUP_PASSWORD slack=$SLACK_OAUTH_CLIENT_SECRET relay=$ALPHACLAW_RELAY_TAILNET_AUTHKEY local=$CLAUDE_CODE_LOCAL_TOKEN extra=$EXTRA_FROM_FILE\" >> " + toPosixPath(seen) + "; test \"$1\" = get && echo username=x && echo password=" + kWriteToken + "; }; f"], ctx.env);
     await run(planted.dir, ["commit", "-q", "--allow-empty", "-m", "ahead"], ctx.env);
     const envFile = path.join(ctx.root, "pusher.env");
     fs.writeFileSync(envFile, "SETUP_PASSWORD=file-setup-secret\nSLACK_OAUTH_CLIENT_SECRET=file-slack-secret\nALPHACLAW_RELAY_TAILNET_AUTHKEY=file-relay-key\nCLAUDE_CODE_LOCAL_TOKEN=file-local-token\nEXTRA_FROM_FILE=fine\n");
@@ -264,7 +269,7 @@ describe("git push checks keep withheld secrets from credential helpers", () => 
     expect(notify.mock.calls[1][0]).toContain("can push to its remote again");
   });
 
-  it("skips an env file that is not a regular file instead of blocking on it", async () => {
+  itOnUnix("needs a real FIFO")("skips an env file that is not a regular file instead of blocking on it", async () => {
     const ctx = await setup();
     const { dir } = ctx.checkouts["acme/private"];
     const fifo = path.join(ctx.root, "pipe.env");
@@ -338,7 +343,7 @@ describe("git push checks follow the remote the branch pushes to", () => {
   // can push only for repositories under agents/, and the read token for the
   // rest, so a probe of the wrong remote fails.
   const pathHelper = (logFile) =>
-    "!f() { echo \"$1\" >> " + logFile + "; test \"$1\" = get || exit 0; t=" + kReadToken + "; while read l; do case \"$l\" in path=agents/*) t=" + kWriteToken + ";; esac; done; echo username=x-access-token; echo password=$t; }; f";
+    "!f() { echo \"$1\" >> " + toPosixPath(logFile) + "; test \"$1\" = get || exit 0; t=" + kReadToken + "; while read l; do case \"$l\" in path=agents/*) t=" + kWriteToken + ";; esac; done; echo username=x-access-token; echo password=$t; }; f";
   const addAgentsRemote = async (ctx, dir, repo) => {
     const bare = path.join(ctx.root, "srv", "agents", repo + ".git");
     fs.mkdirSync(path.dirname(bare), { recursive: true });
@@ -444,11 +449,11 @@ describe("git push checks follow the remote the branch pushes to", () => {
     const file = path.join(ctx.root, "work.gitconfig");
     await run(ctx.root, ["config", "--file", file, "credential.helper", loggingHelper(kWriteToken, ctx.helperLog)], ctx.env);
     const own = path.join(ctx.root, "own-ran");
-    await run(checkout.dir, ["config", "--local", "credential.helper", "!touch " + own + "; false"], ctx.env);
+    await run(checkout.dir, ["config", "--local", "credential.helper", "!touch " + toPosixPath(own) + "; false"], ctx.env);
     const inspect = async () => (await createChecks(ctx, { checkouts: [{ path: checkout.dir, name: "private" }] }).checks.check()).results[0];
-    await run(ctx.root, ["config", "--global", "includeIf.gitdir:" + path.join(ctx.root, "elsewhere") + "/.path", file], ctx.env);
+    await run(ctx.root, ["config", "--global", "includeIf.gitdir:" + gitPattern(ctx.root) + "/elsewhere/.path", file], ctx.env);
     expect(await inspect()).toMatchObject({ ownHelper: "not_run" });
-    await run(ctx.root, ["config", "--global", "includeIf.gitdir:" + path.join(ctx.root, "work") + "/.path", file], ctx.env);
+    await run(ctx.root, ["config", "--global", "includeIf.gitdir:" + gitPattern(path.join(ctx.root, "work")) + "/.path", file], ctx.env);
     expect(await inspect()).toMatchObject({ routing: null, write: null, writeProbe: "ok" });
     expect(fs.existsSync(own)).toBe(false);
   });
@@ -462,13 +467,13 @@ describe("git push checks follow the remote the branch pushes to", () => {
     await run(dir, ["config", "--local", "remote.origin.pushurl", pushUrl], ctx.env);
     const ran = path.join(ctx.root, "ran");
     for (const name of ["here", "url"]) {
-      await run(ctx.root, ["config", "--file", path.join(ctx.root, name + ".gitconfig"), "credential.helper", "!echo " + name + " >> " + ran + "; false"], ctx.env);
+      await run(ctx.root, ["config", "--file", path.join(ctx.root, name + ".gitconfig"), "credential.helper", "!echo " + name + " >> " + toPosixPath(ran) + "; false"], ctx.env);
     }
-    await run(ctx.root, ["config", "--global", "includeIf.gitdir:" + roots + "/.path", path.join(ctx.root, "here.gitconfig")], ctx.env);
+    await run(ctx.root, ["config", "--global", "includeIf.gitdir:" + gitPattern(roots) + "/.path", path.join(ctx.root, "here.gitconfig")], ctx.env);
     const global = (await run(ctx.root, ["config", "--global", "--show-origin", "--get-regexp", "^includeif"], ctx.env)).split("\t")[0].replace(/^file:/, "");
     const included = async (url) => {
       fs.rmSync(ran, { force: true });
-      await run(ctx.root, ["config", "--global", "includeIf.hasconfig:remote.*.url:" + url + ".path", path.relative(path.dirname(global), path.join(ctx.root, "url.gitconfig"))], ctx.env);
+      await run(ctx.root, ["config", "--global", "includeIf.hasconfig:remote.*.url:" + url + ".path", toPosixPath(path.relative(path.dirname(global), path.join(ctx.root, "url.gitconfig")))], ctx.env);
       await createChecks(ctx, { checkouts: [], discover: { roots: [roots], maxDepth: 2 } }).checks.check();
       return [...new Set(fs.readFileSync(ran, "utf8").trim().split("\n"))].sort();
     };

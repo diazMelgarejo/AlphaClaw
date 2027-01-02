@@ -50,7 +50,8 @@ const createMockFs = (files = {}, dirs = []) => {
       }
       return entries;
     },
-  });
+    // The tree is made up, so drop the drive path.resolve adds on Windows.
+  }, { stripDrive: true });
 };
 
 describe("import-scanner", () => {

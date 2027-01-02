@@ -4,6 +4,7 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { expectMode } = require("../helpers/platforms");
 
 const kConstantsPath = "../../lib/server/constants";
 
@@ -201,10 +202,10 @@ describe("writeFileAtomic mode option", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "alphaclaw-mode-"));
     const target = path.join(dir, "op.json");
     fs.writeFileSync(target, "{}", { mode: 0o644 });
-    expect(fs.statSync(target).mode & 0o777).toBe(0o644);
+    expectMode(target, 0o644);
 
     writeFileAtomic(target, '{"a":1}', { mode: 0o600 });
-    expect(fs.statSync(target).mode & 0o777).toBe(0o600);
+    expectMode(target, 0o600);
     expect(fs.readFileSync(target, "utf8")).toBe('{"a":1}');
     // No temp litter.
     expect(fs.readdirSync(dir)).toEqual(["op.json"]);

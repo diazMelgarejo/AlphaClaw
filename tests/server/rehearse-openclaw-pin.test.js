@@ -5,6 +5,7 @@ const os = require("os");
 const path = require("path");
 const { DatabaseSync } = require("node:sqlite");
 const tar = require("tar");
+const { itOnUnix } = require("../helpers/platforms");
 
 const kScriptPath = path.resolve(__dirname, "../../scripts/dev/rehearse-openclaw-pin.mjs");
 
@@ -221,7 +222,7 @@ describe("scripts/dev/rehearse-openclaw-pin.mjs", () => {
     }
   });
 
-  it("passes full one-way dry-run rehearsal with default managedDir inside stateDir, real tarballs, node:sqlite, symlink swap guard, and fresh workspace hash", () => {
+  itOnUnix("the rehearsal refuses the modes Windows reports")("passes full one-way dry-run rehearsal with default managedDir inside stateDir, real tarballs, node:sqlite, symlink swap guard, and fresh workspace hash", () => {
     const fx = buildFixture({
       mode: "one-way",
       symlinkStateDir: true,
@@ -268,7 +269,7 @@ describe("scripts/dev/rehearse-openclaw-pin.mjs", () => {
     expect(Object.values(receipt.invariants).every(Boolean)).toBe(true);
   });
 
-  it("supports schema-neutral mode with stock tarballs, external workspace detection, and fails closed when target schema advances or is unknown", () => {
+  itOnUnix("needs the OS mount table")("supports schema-neutral mode with stock tarballs, external workspace detection, and fails closed when target schema advances or is unknown", () => {
     const fx = buildFixture({
       priorPin: "2026.12.4",
       targetPin: "2026.12.5",
@@ -342,7 +343,7 @@ describe("scripts/dev/rehearse-openclaw-pin.mjs", () => {
     expect(r1.tupleSha256).not.toBe(r2.tupleSha256);
   });
 
-  it("fails tarball_sha256 on digest mismatch, symlinked tarball, unsafe mode, or tarball placed inside stateDir", () => {
+  itOnUnix("the rehearsal refuses the modes Windows reports")("fails tarball_sha256 on digest mismatch, symlinked tarball, unsafe mode, or tarball placed inside stateDir", () => {
     const fx = buildFixture({ mode: "one-way" });
     tempDirs.push(fx.root);
 
@@ -418,7 +419,7 @@ describe("scripts/dev/rehearse-openclaw-pin.mjs", () => {
     expect(rTrunc.checks.sqlite_integrity.stateDb.errorCode).toBe("empty_database");
   });
 
-  it("handles JSON5 openclaw.json stamps, dangling/unreadable/stale snapshots, and strict ensureSnapshot", () => {
+  itOnUnix("the rehearsal refuses the modes Windows reports")("handles JSON5 openclaw.json stamps, dangling/unreadable/stale snapshots, and strict ensureSnapshot", () => {
     // JSON5 config already stamped by targetPin fails unverified_after_stamp
     const fxJson5 = buildFixture({ mode: "one-way", createSnapshot: false, stampTarget: false });
     tempDirs.push(fxJson5.root);
@@ -483,7 +484,7 @@ describe("scripts/dev/rehearse-openclaw-pin.mjs", () => {
     expect(rSkip.checks.pre_upgrade_config_snapshot.status).toBe("ensure_snapshot_failed");
   });
 
-  it("verifies optional/required pre-upgrade rollback backup archives with 0700/0600 permissions", () => {
+  itOnUnix("the rehearsal refuses the modes Windows reports")("verifies optional/required pre-upgrade rollback backup archives with 0700/0600 permissions", () => {
     const fx = buildFixture({ mode: "one-way" });
     tempDirs.push(fx.root);
     const backupDir = path.join(fx.root, "backups");
@@ -638,7 +639,7 @@ describe("scripts/dev/rehearse-openclaw-pin.mjs", () => {
     expect(rMulti.checks.workspace_hash.reason).toBe("ambiguous_multiple_workspaces");
   });
 
-  it("runs as a CLI with --tuple <file>, stdin '-', --dry-run --mock, --out, rejects flag-eating args, and enforces --use-cli root compatibility", () => {
+  itOnUnix("the rehearsal refuses the modes Windows reports")("runs as a CLI with --tuple <file>, stdin '-', --dry-run --mock, --out, rejects flag-eating args, and enforces --use-cli root compatibility", () => {
     const fx = buildFixture({ mode: "one-way", buildRealTarballs: true });
     tempDirs.push(fx.root);
     const tupleFile = path.join(fx.root, "tuple.json");
@@ -729,7 +730,7 @@ describe("scripts/dev/rehearse-openclaw-pin.mjs", () => {
     expect(opsEntry.relativePath).toBe(path.join(customOpsDir, "openclaw-agent.sqlite"));
   });
 
-  it("enforces prior package schema compatibility against live DBs, rejects malformed package schemaVersions, and detects implicit per-agent workspace ambiguity", () => {
+  itOnUnix("the rehearsal refuses the modes Windows reports")("enforces prior package schema compatibility against live DBs, rejects malformed package schemaVersions, and detects implicit per-agent workspace ambiguity", () => {
     // 1. Prior package declaring schema older than live DB fails closed (even when priorPin differs from installed stock pin)
     const fxPrior = buildFixture({
       priorPin: "2026.12.5",
@@ -813,7 +814,7 @@ describe("scripts/dev/rehearse-openclaw-pin.mjs", () => {
     expect(rImp.checks.workspace_hash.reason).toBe("ambiguous_multiple_workspaces");
   });
 
-  it("rejects tampered snapshot digest, missing required snapshot, missing completedForVersion, empty mountPoints, nested submounts, and invalid backup files", () => {
+  itOnUnix("the rehearsal refuses the modes Windows reports")("rejects tampered snapshot digest, missing required snapshot, missing completedForVersion, empty mountPoints, nested submounts, and invalid backup files", () => {
     const fx = buildFixture({ mode: "one-way", createSnapshot: true });
     tempDirs.push(fx.root);
     fs.writeFileSync(path.join(fx.realStateDir, ".alphaclaw", "openclaw.json.pre-2026.12.6"), '{"tampered":true}', { mode: 0o600 });
@@ -862,7 +863,7 @@ describe("scripts/dev/rehearse-openclaw-pin.mjs", () => {
     expect(rOpenParent.checks.rollback_backup.reason).toBe("parent_mode_unsafe");
   });
 
-  it("reads uncheckpointed WAL frames without mutating live dir, fails closed on unreadable/symlinked -wal, preserves verified snapshots on --ensure-snapshot, and rejects unknown tuple keys or secret exposure", () => {
+  itOnUnix("the rehearsal refuses the modes Windows reports")("reads uncheckpointed WAL frames without mutating live dir, fails closed on unreadable/symlinked -wal, preserves verified snapshots on --ensure-snapshot, and rejects unknown tuple keys or secret exposure", () => {
     const fx = buildFixture({ mode: "one-way", createSnapshot: true, symlinkStateDir: true });
     tempDirs.push(fx.root);
 

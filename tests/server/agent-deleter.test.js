@@ -7,8 +7,23 @@ const { createAgentDeleter } = require("../../lib/server/agents/delete-agent");
 const { classifyDeletion } = require("../../lib/server/agents/delete-agent/read-back");
 const { createGatewayLifecycleLock } = require("../../lib/server/gateway-lifecycle-lock");
 const { updateOpenclawConfig, readOpenclawConfig } = require("../../lib/server/openclaw-config");
+const { expectMode, itOnUnix, kIsWindows } = require("../helpers/platforms");
 
 const kSilent = { log() {}, warn() {}, error() {} };
+
+// Windows reports every folder as writable by everyone, which the snapshot
+// refuses; drop those two bits there so the box reads like a private one.
+const withPrivateModes = (fsModule) =>
+  !kIsWindows
+    ? fsModule
+    : {
+        ...fsModule,
+        statSync: (...args) => {
+          const stat = fsModule.statSync(...args);
+          if (stat) stat.mode &= ~0o022;
+          return stat;
+        },
+      };
 
 // A box on disk: openclaw.json, OpenClaw's state database with the two
 // tables the deleter reads, and an agent "ops" with a database, transcripts
@@ -111,6 +126,7 @@ const makeDeleter = (box, overrides = {}) => {
     sleep: async () => {},
     settleMs: 0,
     lockWaitMs: 200,
+    fsModule: withPrivateModes(fs),
     ...overrides.options,
   });
   return { deleter, cli, insertEvent, notify, lifecycleLock };
@@ -150,7 +166,7 @@ describe("agent deleter (OpenClaw's agents.delete on the serving gateway)", () =
     expect(archive).toMatch(/^\d{4}-\d{2}-\d{2}-ops-[0-9a-f]{6}$/);
     expect(result.archive.name).toBe(archive);
     const archiveDir = path.join(box.archivesRoot, archive);
-    expect(fs.statSync(archiveDir).mode & 0o777).toBe(0o700);
+    expectMode(archiveDir, 0o700);
     expect(fs.readFileSync(path.join(archiveDir, "workspace", "NOTE.md"), "utf8")).toBe("hello\n");
     expect(fs.readFileSync(path.join(archiveDir, "workspace", "notes", "a.txt"), "utf8")).toBe("a\n");
     expect(fs.lstatSync(path.join(archiveDir, "workspace", "link.md")).isSymbolicLink()).toBe(true);
@@ -203,7 +219,7 @@ describe("agent deleter (OpenClaw's agents.delete on the serving gateway)", () =
           };
         },
       });
-    const { deleter } = makeDeleter(box, { options: { fsModule: spy(fs), fsp: spy(fs.promises) } });
+    const { deleter } = makeDeleter(box, { options: { fsModule: spy(withPrivateModes(fs)), fsp: spy(fs.promises) } });
     await deleter.deleteAgent("ops", { snapshot: true });
     const underState = mutations.filter(([, target]) => target.startsWith(box.openclawDir + path.sep) || target === box.openclawDir);
     expect(underState).toEqual([]);
@@ -297,7 +313,7 @@ describe("agent deleter (OpenClaw's agents.delete on the serving gateway)", () =
     expect(fs.existsSync(path.join(shared.archivesRoot, sharedResult.archive.name, "workspace"))).toBe(false);
   });
 
-  it("skips sockets and FIFOs in the workspace and lists them", async () => {
+  itOnUnix("Windows has no FIFO files")("skips sockets and FIFOs in the workspace and lists them", async () => {
     const box = makeBox();
     require("child_process").execFileSync("mkfifo", [path.join(box.opsWorkspace, "pipe")]);
     const { deleter } = makeDeleter(box);

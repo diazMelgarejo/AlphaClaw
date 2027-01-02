@@ -7,6 +7,7 @@ const { relayPaths } = require("../../lib/server/relay/constants");
 const { readRelayConfig } = require("../../lib/server/relay/config");
 const { resolveRelayTrust, isAttestedDelegateMessage, ownerThreadBasisOf } = require("../../lib/plugin/relay-guard/trust");
 const { setup, capyEnv, expectHeldWithTap, expectProgramsRefused } = require("./helpers/relay-attested-harness");
+const { itOnUnix } = require("../helpers/platforms");
 
 // GST-2323 PR3: the owner pins relay bindings on
 // ALPHACLAW_RELAY_TRUSTED_BINDINGS (deployment env only). A pinned binding
@@ -44,7 +45,7 @@ describe("relay pinned binding (GST-2323 PR3): trusted like the owner's own thre
     ctx = null;
   });
 
-  it("admits the pinned binding's high-risk calls with zero rows and zero notices, and opens the owner-thread tools", async () => {
+  itOnUnix("the guard reads POSIX paths and sh commands")("admits the pinned binding's high-risk calls with zero rows and zero notices, and opens the owner-thread tools", async () => {
     ctx = setup({ env: pinnedEnv() });
     const run = await ctx.deliver(ctx.oauthDelegate(kPinned).agent);
     const sent = ctx.admin.sends.at(-1).message;
@@ -168,7 +169,7 @@ describe("relay pinned binding (GST-2323 PR3): trusted like the owner's own thre
     expect((await ctx.call(run, "secrets", { action: "list" })).block).toBe(true);
   });
 
-  it("refuses the pinned binding's changes to the trust anchor and its reads of the relay's keys, with no row", async () => {
+  itOnUnix("the guard reads POSIX paths and sh commands")("refuses the pinned binding's changes to the trust anchor and its reads of the relay's keys, with no row", async () => {
     ctx = setup({ env: pinnedEnv() });
     const run = await ctx.deliver(ctx.oauthDelegate(kPinned).agent);
     for (const [label, toolName, params] of [

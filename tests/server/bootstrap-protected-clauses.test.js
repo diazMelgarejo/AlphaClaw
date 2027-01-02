@@ -4,6 +4,7 @@ const { syncBootstrapPromptFiles } = require("../../lib/server/onboarding/worksp
 const { OPENCLAW_DIR, WORKSPACE_DIR, kSetupDir } = require("../../lib/server/constants");
 const { kRegistryPath } = require("../../lib/server/topic-registry");
 const { kSkillName } = require("../../lib/server/agent-admin/skill");
+const { kIsWindows } = require("../helpers/platforms");
 
 // Every clause AlphaClaw's injected bootstrap files must keep, as one anchor
 // string per clause (ALPH-58 plan, "Protected clauses"). Each variant renders
@@ -14,6 +15,10 @@ const kSetupUrl = "https://setup.example.com";
 const kStateDir = "/home/op/.alphaclaw/.openclaw";
 const kEnvFile = "/home/op/.alphaclaw/.env";
 const kUnsafeStateDir = "/tmp/evil`touch pwned`\ndir";
+// workspace.js also builds paths as "<dir>/name". Windows accepts that, but it
+// is not the same text as the path.join form these fakes compare with.
+const asNative = (target) => (kIsWindows && typeof target === "string" ? path.normalize(target) : target);
+
 const kCorePromptsDir = path.join(kSetupDir, "core-prompts");
 const kConfigPath = path.join(OPENCLAW_DIR, "openclaw.json");
 const kAlphaclawConfigPath = path.join(OPENCLAW_DIR, "alphaclaw.json");
@@ -222,14 +227,16 @@ const renderVariant = (variant) => {
     });
   }
   const mockFs = {
-    readFileSync: vi.fn((target) => {
+    readFileSync: vi.fn((rawTarget) => {
+      const target = asNative(rawTarget);
       if (String(target).startsWith(kCorePromptsDir)) return realFs.readFileSync(target, "utf8");
       if (target === kConfigPath) return variant.configJson || config;
       if (target === kAlphaclawConfigPath) return alphaclawConfig;
       if (variant.gog && target === kGoogleStatePath) return kGoogleState;
       throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
     }),
-    existsSync: vi.fn((target) => {
+    existsSync: vi.fn((rawTarget) => {
+      const target = asNative(rawTarget);
       if (target === kConfigPath) return true;
       if (variant.gog && target === kGoogleStatePath) return true;
       if (variant.referenceOff && target === kReferencePath) return true;
@@ -249,7 +256,7 @@ const renderVariant = (variant) => {
     gitWriterCommand: variant.writer || "",
   });
   const written = (target) =>
-    mockFs.writeFileSync.mock.calls.filter(([filePath]) => filePath === target).at(-1)?.[1] || "";
+    mockFs.writeFileSync.mock.calls.filter(([filePath]) => asNative(filePath) === target).at(-1)?.[1] || "";
   return {
     rules: written(kRulesPath),
     reference: written(kReferencePath),

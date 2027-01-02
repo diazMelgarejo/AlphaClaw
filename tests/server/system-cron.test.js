@@ -27,7 +27,7 @@ describe("cli/system-cron buildSystemCronFile", () => {
         "ALPHACLAW_ROOT_DIR=/data",
         "OPENCLAW_HOME=/data",
         "OPENCLAW_STATE_DIR=/data/.openclaw",
-        "OPENCLAW_CONFIG_PATH=/data/.openclaw/openclaw.json",
+        "OPENCLAW_CONFIG_PATH=" + path.join("/data/.openclaw", "openclaw.json"),
         '0 * * * * root bash "/data/.openclaw/.alphaclaw/hourly-git-sync.sh" >> /var/log/openclaw-hourly-sync.log 2>&1',
         "",
       ].join("\n"),

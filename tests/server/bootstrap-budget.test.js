@@ -4,6 +4,11 @@ const { syncBootstrapPromptFiles } = require("../../lib/server/onboarding/worksp
 const { OPENCLAW_DIR, WORKSPACE_DIR, kSetupDir } = require("../../lib/server/constants");
 const { kRegistryPath, renderTopicRegistryMarkdown } = require("../../lib/server/topic-registry");
 const { findTruncatedSections } = require("../../lib/server/doctor/context-profiles");
+const { kIsWindows } = require("../helpers/platforms");
+
+// workspace.js also builds paths as "<dir>/name". Windows accepts that, but it
+// is not the same text as the path.join form these fakes compare with.
+const asNative = (target) => (kIsWindows && typeof target === "string" ? path.normalize(target) : target);
 
 // The merged bootstrap file outgrew OpenClaw's 20,000-char per-file cap on a
 // box with a large topic registry, and OpenClaw cut its middle. These tests
@@ -50,7 +55,8 @@ describe("bootstrap files stay under OpenClaw's per-file cap", () => {
   );
 
   const makeFs = (config) => ({
-    readFileSync: vi.fn((target) => {
+    readFileSync: vi.fn((rawTarget) => {
+      const target = asNative(rawTarget);
       if (target === kToolsTemplatePath || target === kAgentsTemplatePath) {
         return realFs.readFileSync(target, "utf8");
       }
@@ -58,12 +64,12 @@ describe("bootstrap files stay under OpenClaw's per-file cap", () => {
       if (target === kGoogleStatePath) return googleState;
       throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
     }),
-    existsSync: vi.fn((target) => target === kGoogleStatePath),
+    existsSync: vi.fn((target) => asNative(target) === kGoogleStatePath),
     writeFileSync: vi.fn(),
     mkdirSync: vi.fn(),
   });
   const written = (mockFs, target) =>
-    mockFs.writeFileSync.mock.calls.find(([filePath]) => filePath === target)?.[1];
+    mockFs.writeFileSync.mock.calls.find(([filePath]) => asNative(filePath) === target)?.[1];
 
   beforeEach(() => {
     const registry = JSON.stringify(buildLargeRegistry());

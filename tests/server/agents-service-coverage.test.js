@@ -1,3 +1,4 @@
+const path = require("path");
 const { createAgentsService } = require("../../lib/server/agents/service");
 const {
   normalizeBindingMatch,
@@ -11,6 +12,7 @@ const {
   resolveRequestedWorkspacePath,
 } = require("../../lib/server/agents/shared");
 const { calculatePathSizeBytes, getSafeStat } = require("../../lib/server/agents/path-size");
+const { posixFs } = require("../helpers/posix-paths");
 
 const OPENCLAW_DIR = "/tmp/openclaw";
 
@@ -85,14 +87,14 @@ const buildService = ({
 } = {}) => {
   const fsMock = buildFsMock({ initialConfig, fileContents });
   const service = createAgentsService({
-    fs: fsMock,
+    fs: posixFs(fsMock),
     OPENCLAW_DIR,
     readEnvFile,
     writeEnvFile,
     reloadEnv,
     restartGateway,
     clawCmd,
-    readPathSize: async ({ targetPath }) => calculatePathSizeBytes({ fsImpl: fsMock, targetPath }),
+    readPathSize: async ({ targetPath }) => calculatePathSizeBytes({ fsImpl: posixFs(fsMock), targetPath }),
   });
   return { fsMock, service, writeEnvFile, reloadEnv, restartGateway, clawCmd };
 };
@@ -200,7 +202,7 @@ describe("server/agents/service coverage", () => {
       });
 
       expect(await service.getAgentWorkspaceSize("nows")).toEqual({
-        workspacePath: "/tmp/openclaw/workspace-nows",
+        workspacePath: path.join(OPENCLAW_DIR, "workspace-nows"),
         exists: false,
         sizeBytes: 0,
       });
@@ -220,7 +222,7 @@ describe("server/agents/service coverage", () => {
       }));
 
       expect(await service.getAgentWorkspaceSize("sized")).toEqual({
-        workspacePath: "/tmp/openclaw/workspace-sized",
+        workspacePath: path.join(OPENCLAW_DIR, "workspace-sized"),
         exists: true,
         sizeBytes: 2048,
       });
@@ -1212,7 +1214,7 @@ describe("server/agents/service coverage", () => {
         },
         "/root/link": { isSymbolicLink: () => true },
       };
-      const fsImpl = {
+      const fsImpl = posixFs({
         lstatSync: (targetPath) => {
           const stat = statFor[targetPath];
           if (!stat) throw new Error(`ENOENT: ${targetPath}`);
@@ -1220,7 +1222,7 @@ describe("server/agents/service coverage", () => {
         },
         readdirSync: (targetPath) =>
           targetPath === "/root" ? ["a.txt", "empty.txt", "link"] : [],
-      };
+      });
       expect(calculatePathSizeBytes({ fsImpl, targetPath: "/root" })).toBe(10);
       expect(calculatePathSizeBytes({ fsImpl, targetPath: "/missing" })).toBe(0);
     });

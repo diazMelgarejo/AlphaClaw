@@ -12,6 +12,7 @@ const { resolveWriterLockPath } = require("../../lib/cli/git-writer-lock");
 const { readGitSyncStatus, resolveGitSyncStatusPath } = require("../../lib/cli/git-sync-status");
 const { buildManagedPaths } = require("../../lib/server/internal-files-migration");
 const { warnStrayGitSyncStateDir, createGitSyncHealth } = require("../../lib/server/git-sync-health");
+const { kIsWindows } = require("../helpers/platforms");
 
 // A state dir that is a symlink into a subdirectory of a larger repository:
 //   <base>/root/.openclaw -> <base>/outer/state   (state is its own repo)
@@ -56,6 +57,7 @@ describe("git sync with the state dir behind a symlink", () => {
     childEnv = {
       PATH: process.env.PATH,
       HOME: path.join(base, "home"),
+      USERPROFILE: path.join(base, "home"),
       ALPHACLAW_GIT_SHIM_PATH: path.join(shimDir, "git"),
       ALPHACLAW_OPENCLAW_WRAPPER_PATH: path.join(shimDir, "openclaw"),
       ALPHACLAW_PROFILE_SNIPPET_PATH: path.join(shimDir, "profile.sh"),
@@ -101,26 +103,29 @@ describe("git sync with the state dir behind a symlink", () => {
     await expect(createCallerGitSync({ runGitSync: runner })({ message: "models: update" })).resolves.toBeNull();
     expectRun("caller");
 
-    // 3. Scheduled: the /etc/cron.d environment running the installed script.
-    const { hourlyGitSyncPath } = buildManagedPaths({ openclawDir });
-    fs.mkdirSync(path.dirname(hourlyGitSyncPath), { recursive: true });
-    fs.copyFileSync(kScriptTemplate, hourlyGitSyncPath);
-    const cronEnv = Object.fromEntries(
-      buildSystemCronFile({ schedule: "7 * * * *", scriptPath: hourlyGitSyncPath, rootDir, openclawDir })
-        .split("\n")
-        .filter((line) => /^[A-Z_]+=/.test(line))
-        .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
-    );
-    expect(cronEnv.ALPHACLAW_ROOT_DIR).toBe(rootDir);
-    const binDir = path.join(base, "bin");
-    fs.mkdirSync(binDir);
-    fs.writeFileSync(path.join(binDir, "alphaclaw"), `#!/bin/sh\nexec "${process.execPath}" "${kBin}" "$@"\n`, { mode: 0o755 });
-    const scheduled = spawnSync("bash", [hourlyGitSyncPath], {
-      encoding: "utf8",
-      env: { ...childEnv, ...cronEnv, PATH: `${binDir}:${process.env.PATH}` },
-    });
-    expect(scheduled.status).toBe(0);
-    expectRun("scheduled");
+    // Cron exists only on Linux, and its file refuses Windows paths.
+    if (!kIsWindows) {
+      // 3. Scheduled: the /etc/cron.d environment running the installed script.
+      const { hourlyGitSyncPath } = buildManagedPaths({ openclawDir });
+      fs.mkdirSync(path.dirname(hourlyGitSyncPath), { recursive: true });
+      fs.copyFileSync(kScriptTemplate, hourlyGitSyncPath);
+      const cronEnv = Object.fromEntries(
+        buildSystemCronFile({ schedule: "7 * * * *", scriptPath: hourlyGitSyncPath, rootDir, openclawDir })
+          .split("\n")
+          .filter((line) => /^[A-Z_]+=/.test(line))
+          .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
+      );
+      expect(cronEnv.ALPHACLAW_ROOT_DIR).toBe(rootDir);
+      const binDir = path.join(base, "bin");
+      fs.mkdirSync(binDir);
+      fs.writeFileSync(path.join(binDir, "alphaclaw"), `#!/bin/sh\nexec "${process.execPath}" "${kBin}" "$@"\n`, { mode: 0o755 });
+      const scheduled = spawnSync("bash", [hourlyGitSyncPath], {
+        encoding: "utf8",
+        env: { ...childEnv, ...cronEnv, PATH: `${binDir}:${process.env.PATH}` },
+      });
+      expect(scheduled.status).toBe(0);
+      expectRun("scheduled");
+    }
 
     // 4. The CLI run by hand with the deployment's root.
     const cli = spawnSync(process.execPath, [kBin, "git-sync", "--trigger", "manual", "-m", "by hand"], {

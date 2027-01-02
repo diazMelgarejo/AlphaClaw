@@ -190,10 +190,10 @@ describe("restoreMissingOpenclawConfigFromRemote with injected modules", () => {
     });
     // Askpass is written into a private mkdtemp dir (H14), not a predictable
     // ${pid} path.
-    const askPassDir = "/fake-tmp/alphaclaw-askpass-XXXX";
-    const askPassPath = `${askPassDir}/askpass.sh`;
+    const askPassDir = path.join("/fake-tmp", "alphaclaw-askpass-XXXX");
+    const askPassPath = path.join(askPassDir, "askpass.sh");
     expect(fsModule.mkdtempSync).toHaveBeenCalledWith(
-      "/fake-tmp/alphaclaw-askpass-",
+      path.join("/fake-tmp", "alphaclaw-askpass-"),
     );
     expect(fsModule.writeFileSync).toHaveBeenCalledTimes(1);
     expect(fsModule.writeFileSync).toHaveBeenCalledWith(

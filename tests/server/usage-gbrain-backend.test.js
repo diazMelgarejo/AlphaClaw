@@ -1,7 +1,8 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { spawnSync } = require("child_process");
+const { execFile, spawnSync } = require("child_process");
+const { promisify } = require("util");
 const express = require("express");
 const request = require("supertest");
 const { DatabaseSync } = require("node:sqlite");
@@ -27,6 +28,7 @@ const {
   buildCliEnv,
   kDegradedCodes,
 } = require("../../lib/server/usage/gbrain-usage-client");
+const { kIsWindows, itOnUnix, expectMode } = require("../helpers/platforms");
 const {
   ensureSourceDbId,
   exportUsageDbForGbrain,
@@ -85,9 +87,10 @@ describe("Wave 1B: deployment-env authority & spawned-gateway effective plugin c
     });
 
     expect(resolved.backend).toBe("dual");
-    expect(resolved.gbrainHome).toBe("/data/gbrain-root");
-    expect(resolved.gbrainConfigDir).toBe("/data/gbrain-root/.gbrain");
-    expect(resolved.spoolDir).toBe("/data/gbrain-root/.gbrain/usage-spool/openclaw");
+    const home = path.resolve("/data/gbrain-root");
+    expect(resolved.gbrainHome).toBe(home);
+    expect(resolved.gbrainConfigDir).toBe(path.join(home, ".gbrain"));
+    expect(resolved.spoolDir).toBe(path.join(home, ".gbrain", "usage-spool", "openclaw"));
     expect(resolved.spoolMaxBytes).toBe(kDefaultSpoolMaxBytes);
     expect(resolved.spoolMaxAgeDays).toBe(kDefaultSpoolMaxAgeDays);
   });
@@ -103,10 +106,11 @@ describe("Wave 1B: deployment-env authority & spawned-gateway effective plugin c
       logger: { warn },
     });
     expect(resolved.gbrainHome).toBe("");
-    expect(resolved.gbrainConfigDir).toBe("/home/operator/.gbrain");
+    const fallbackDir = path.join(path.resolve("/home/operator"), ".gbrain");
+    expect(resolved.gbrainConfigDir).toBe(fallbackDir);
     expect(warn).toHaveBeenCalledTimes(1);
     expect(resolveGbrainConfigDir({ gbrainHome: "relative/path", homedir: "/home/operator" })).toBe(
-      "/home/operator/.gbrain",
+      fallbackDir,
     );
   });
 
@@ -377,9 +381,9 @@ describe("Wave 1B: crash-safe commit-before-spool catch-up, overlap dedupe & bou
     expect(remainingIds[remainingIds.length - 1]).toBe("fresh-6");
 
     // Verify private file modes (0700 dir, 0600 files).
-    expect(fs.statSync(spoolDir).mode & 0o777).toBe(0o700);
-    expect(fs.statSync(spool.pendingPath).mode & 0o777).toBe(0o600);
-    expect(fs.statSync(spool.statePath).mode & 0o777).toBe(0o600);
+    expectMode(spoolDir, 0o700);
+    expectMode(spool.pendingPath, 0o600);
+    expectMode(spool.statePath, 0o600);
   });
 
   it("evicts expired records on append even below maxBytes and repairs truncated tails before recovery", () => {
@@ -951,7 +955,7 @@ describe("Wave 1B: versioned GBrain CLI adapter & fault-injection degraded respo
     }
   });
 
-  it("executes a real gbrain CLI executable via execFile with --json --contract v1 and GBRAIN_HOME", async () => {
+  itOnUnix("the fake gbrain is an extensionless script")("executes a real gbrain CLI executable via execFile with --json --contract v1 and GBRAIN_HOME", async () => {
     const dir = mkTempDir("alphaclaw-fake-gbrain-");
     const fakeBin = path.join(dir, "fake-gbrain");
     const gbrainHome = path.join(dir, "home");
@@ -1099,7 +1103,7 @@ describe("Wave 1B: relay-guard and browse.js guard usage.sqlite* and usage-spool
     ctx = null;
   });
 
-  it("blocks delegate file reads, writes, and shell inspection of usage.sqlite* and usage-spool/ in relay-guard", async () => {
+  itOnUnix("the guard reads POSIX paths and sh commands")("blocks delegate file reads, writes, and shell inspection of usage.sqlite* and usage-spool/ in relay-guard", async () => {
     ctx = setup();
     const gbrainHome = path.join(ctx.rootDir, "gbrain-home");
     const gbrainDir = path.join(gbrainHome, ".gbrain");
@@ -1287,7 +1291,11 @@ process.stdout.write(JSON.stringify({
       { mode: 0o700 },
     );
 
+    // Windows cannot start a script file by itself, so hand it to node there.
+    const runScript = async (bin, args, { env }) =>
+      (await promisify(execFile)(process.execPath, [bin, ...args], { env })).stdout;
     const client = createGbrainUsageClient({
+      ...(kIsWindows ? { runCommand: runScript } : {}),
       gbrainBin: fakeBin,
       gbrainHome: validHome,
       baseEnv: {
@@ -1920,7 +1928,7 @@ process.stdout.write(JSON.stringify({
     expect(fs.existsSync(expiredSegPath)).toBe(false);
   });
 
-  it("preserves a 10 MiB CLI response limit and reports stdout overflow explicitly instead of parsing truncated JSON", async () => {
+  itOnUnix("the fake gbrain is an extensionless script")("preserves a 10 MiB CLI response limit and reports stdout overflow explicitly instead of parsing truncated JSON", async () => {
     const dir = mkTempDir("alphaclaw-cli-overflow-");
     const bigBin = path.join(dir, "big-gbrain");
     fs.writeFileSync(
@@ -2276,7 +2284,7 @@ process.stdout.write(JSON.stringify({ ok: true, contract_version: "v1", pad: "x"
     for (const suffix of ["", "-wal", "-shm"]) {
       const target = dbFile + suffix;
       expect(fs.existsSync(target), target).toBe(true);
-      expect(fs.statSync(target).mode & 0o777, target).toBe(0o600);
+      expectMode(target, 0o600);
     }
     plugin.close();
   });

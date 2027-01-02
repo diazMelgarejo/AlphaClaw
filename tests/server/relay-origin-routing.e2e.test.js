@@ -1,4 +1,5 @@
 const childProcess = require("child_process");
+const crypto = require("crypto");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -18,6 +19,8 @@ const { sha256 } = require("../../lib/server/relay/remote-store");
 const { registerRelayRoutes } = require("../../lib/server/routes/relay");
 const { registerRelayRemoteRoutes } = require("../../lib/server/routes/relay-remote");
 const { timingSafeStringEqual } = require("../../lib/server/utils/timing-safe");
+const { keySigningInput, kKeyPath, kKeyContentType } = require("../../lib/server/relay/key-auth");
+const { kIsWindows } = require("../helpers/platforms");
 
 const kScript = path.resolve(__dirname, "../../scripts/relay-client.mjs");
 const kBoxAgent = "box-agent";
@@ -34,10 +37,37 @@ const runClient = (args, env = {}) =>
     childProcess.execFile(
       process.execPath,
       [kScript, ...args],
-      { env: { PATH: process.env.PATH, HOME: env.HOME || os.tmpdir(), ...env }, timeout: 20000 },
+      { env: { PATH: process.env.PATH, HOME: env.HOME || os.tmpdir(), USERPROFILE: env.HOME || os.tmpdir(), ...env }, timeout: 20000 },
       (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr }),
     );
   });
+
+// Windows cannot mark a key file private, so the client refuses every
+// --key-file there. The box side still works: sign and post what it would.
+const signedCall = async (args) => {
+  const flag = (name) => (args.includes("--" + name) ? args[args.indexOf("--" + name) + 1] : undefined);
+  const key = JSON.parse(fs.readFileSync(flag("key-file"), "utf8"));
+  const [tool, toolArgs] = {
+    send: ["relay_send", { to: flag("to"), text: flag("text") }],
+    reply: ["relay_reply", { message_id: flag("message-id"), text: flag("text") }],
+    history: ["relay_history", { with: flag("with") }],
+    renew: ["relay_renew", { webhook_url: flag("webhook-url") }],
+  }[args[0]];
+  const body = JSON.stringify({ tool, args: toolArgs });
+  const timestamp = String(Date.now());
+  const nonce = crypto.randomBytes(18).toString("base64url");
+  const bodyHash = crypto.createHash("sha256").update(body).digest("hex");
+  const privateKey = crypto.createPrivateKey({ key: Buffer.from(key.private_key, "base64url"), format: "der", type: "pkcs8" });
+  const signature = crypto.sign(null, Buffer.from(keySigningInput({ method: "POST", path: kKeyPath, agent: key.agent, timestamp, nonce, bodyHash })), privateKey).toString("base64url");
+  const response = await fetch((flag("via") || flag("box")) + kKeyPath, {
+    method: "POST",
+    headers: { "content-type": kKeyContentType, "x-relay-agent": key.agent, "x-relay-timestamp": timestamp, "x-relay-nonce": nonce, "x-relay-signature": signature },
+    body,
+  });
+  const text = await response.text();
+  return response.ok ? { code: 0, stdout: text, stderr: "" } : { code: 1, stdout: "", stderr: text };
+};
+const keyClient = (args, env) => (kIsWindows ? signedCall(args) : runClient(args, env));
 
 const listen = (app) =>
   new Promise((resolve) => {
@@ -394,7 +424,7 @@ describe("relay origin routing, provenance, silent suppression and liaison key r
     expect(wakes[0].origin_session_key).toBeUndefined();
 
     // 2. Peer replies using the REAL CLI relay-client.mjs reply --key-file --message-id.
-    const cliReply1 = await runClient(
+    const cliReply1 = await keyClient(
       ["reply", "--box", boxUrl, "--key-file", keyA.key_file, "--message-id", sent.message_id, "--text", "FYI: branch is green, no reply needed"],
       { HOME: home },
     );
@@ -413,7 +443,7 @@ describe("relay origin routing, provenance, silent suppression and liaison key r
     expect(store.get(reply1.message_id)).toMatchObject({ state: "answered", code: "silent_turn" });
 
     // 4. Second reply in same thread wakes originating session again and returns real answer with session provenance.
-    const cliReply2 = await runClient(
+    const cliReply2 = await keyClient(
       ["reply", "--box", boxUrl, "--key-file", keyA.key_file, "--message-id", sent.message_id, "--text", "Confirm ready?"],
       { HOME: home },
     );
@@ -424,7 +454,7 @@ describe("relay origin routing, provenance, silent suppression and liaison key r
     await endTurn(gatewaySends[1], "Confirmed ready from the topic.");
 
     // 5. Cold DM via CLI send --key-file still lands on relay-<delegate> with relay_delegate provenance.
-    const cliCold = await runClient(
+    const cliCold = await keyClient(
       ["send", "--box", boxUrl, "--key-file", keyA.key_file, "--to", kBoxAgent, "--text", "Cold health check"],
       { HOME: home },
     );
@@ -435,7 +465,7 @@ describe("relay origin routing, provenance, silent suppression and liaison key r
     await endTurn(gatewaySends[2], "Healthy from isolated relay session.");
 
     // Verify peer distinguishes origin_kind "session" vs "relay_delegate" via CLI history --key-file.
-    const cliHist = await runClient(["history", "--box", boxUrl, "--key-file", keyA.key_file, "--with", kBoxAgent], { HOME: home });
+    const cliHist = await keyClient(["history", "--box", boxUrl, "--key-file", keyA.key_file, "--with", kBoxAgent], { HOME: home });
     expect(cliHist.code, cliHist.stderr).toBe(0);
     const histMessages = JSON.parse(cliHist.stdout).messages;
     const topicReplyMsg = histMessages.find((m) => m.text === "Confirmed ready from the topic.");
@@ -478,7 +508,7 @@ describe("relay origin routing, provenance, silent suppression and liaison key r
     await endTurn(gatewaySends.at(-1), "Isolated answer for plain delegate");
 
     // 8. Cross-peer injection attempt by peer B using peer A's message_id fails closed.
-    const spoofCli = await runClient(
+    const spoofCli = await keyClient(
       ["reply", "--box", boxUrl, "--key-file", keyB.key_file, "--message-id", sent.message_id, "--text", "Injected cross-peer"],
       { HOME: home },
     );

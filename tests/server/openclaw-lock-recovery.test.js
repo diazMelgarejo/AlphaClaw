@@ -9,6 +9,7 @@ const {
   runOpenclawCli,
   sleepUnlessAborted,
 } = require("../../lib/server/openclaw-lock-recovery");
+const { itOnUnix, kIsWindows } = require("../helpers/platforms");
 
 const current = { host: "box-b", pidNsInode: "4026532999" };
 const now = 1_800_000_000_000;
@@ -53,7 +54,7 @@ afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
 describe("recovering the state locks of a gateway that died in another container (OpenClaw 2026.11.5)", () => {
   it("keeps the lock dir under the state dir, as OpenClaw 2026.11.5 does", () => {
-    expect(resolveGatewayLockDir({ openclawDir: "/data/.openclaw", uid: 1000 })).toBe("/data/.openclaw/tmp/openclaw-1000");
+    expect(resolveGatewayLockDir({ openclawDir: "/data/.openclaw", uid: 1000 })).toBe(path.join("/data/.openclaw", "tmp", "openclaw-1000"));
   });
 
   it("does nothing, and runs no OpenClaw command, when no lock or owner lease exists", async () => {
@@ -136,7 +137,7 @@ describe("recovering the state locks of a gateway that died in another container
     await expect(run({ runCli })).resolves.toEqual({ status: "skipped", reason: "unreadable" });
   });
 
-  it("never blocks on a FIFO named like a lock file, and leaves it to OpenClaw", async () => {
+  itOnUnix("needs a real FIFO")("never blocks on a FIFO named like a lock file, and leaves it to OpenClaw", async () => {
     execFileSync("mkfifo", [path.join(lockDir, "gateway.state.lock")]);
     const { runCli } = cli({ holders: [] });
     await expect(run({ runCli })).resolves.toEqual({ status: "skipped", reason: "unreadable" });
@@ -248,8 +249,10 @@ describe("recovering the state locks of a gateway that died in another container
       await vi.advanceTimersByTimeAsync(25);
       // Child has not exited yet: MUST NOT resolve early while writer is alive.
       expect(resolved).toBe(false);
-      expect(killCalls).toContainEqual([-6123, "SIGTERM"]);
-      expect(killCalls).toContainEqual([-6123, "SIGKILL"]);
+      // Windows has no process groups: the product signals the leader itself.
+      const target = kIsWindows ? 6123 : -6123;
+      expect(killCalls).toContainEqual([target, "SIGTERM"]);
+      expect(killCalls).toContainEqual([target, "SIGKILL"]);
 
       // Leader exits, but grandchild is still alive in the process group.
       child.emit("exit", null, "SIGKILL");
@@ -294,7 +297,8 @@ describe("recovering the state locks of a gateway that died in another container
       // 100ms < 200ms killGraceMs: only SIGTERM so far, no premature SIGKILL.
       expect(kills1.filter(([, sig]) => sig === "SIGKILL")).toEqual([]);
       await vi.advanceTimersByTimeAsync(120);
-      expect(kills1).toContainEqual([-6201, "SIGKILL"]);
+      // On Windows an exited leader leaves no process group to signal.
+      if (!kIsWindows) expect(kills1).toContainEqual([-6201, "SIGKILL"]);
       alive1 = false;
       await vi.advanceTimersByTimeAsync(25);
       await expect(pending1).resolves.toMatchObject({ ok: false, code: "ABORT_ERR", aborted: true });

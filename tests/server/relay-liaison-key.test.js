@@ -8,6 +8,7 @@ const { readRelayConfig } = require("../../lib/server/relay/config");
 const { keySigningInput, kKeyPath, kKeyContentType } = require("../../lib/server/relay/key-auth");
 const { resolveRelayTrust, ownerThreadBasisOf } = require("../../lib/plugin/relay-guard/trust");
 const { setup, kOauthClient, expectHeldWithTap } = require("./helpers/relay-attested-harness");
+const { kIsWindows, expectMode } = require("../helpers/platforms");
 
 // GST-2323 PR4: a liaison key. The holder keeps an Ed25519 private key in a
 // 0600 file (relay-client.mjs keygen); the box knows only its public key
@@ -20,10 +21,37 @@ const kAgent = "capy-25cf4e98b5b6";
 
 const runClient = (args, env = {}) =>
   new Promise((resolve) => {
-    childProcess.execFile(process.execPath, [kScript, ...args], { env: { PATH: process.env.PATH, HOME: env.HOME || os.tmpdir(), ...env }, timeout: 20000 }, (error, stdout, stderr) =>
+    childProcess.execFile(process.execPath, [kScript, ...args], { env: { PATH: process.env.PATH, HOME: env.HOME || os.tmpdir(), USERPROFILE: env.HOME || os.tmpdir(), ...env }, timeout: 20000 }, (error, stdout, stderr) =>
       resolve({ code: error ? error.code : 0, stdout, stderr }),
     );
   });
+
+// Windows cannot mark a key file private, so the client refuses every
+// --key-file there. The box side still works: sign and post what it would.
+const signedCall = async (args) => {
+  const flag = (name) => (args.includes("--" + name) ? args[args.indexOf("--" + name) + 1] : undefined);
+  const key = JSON.parse(fs.readFileSync(flag("key-file"), "utf8"));
+  const [tool, toolArgs] = {
+    send: ["relay_send", { to: flag("to"), text: flag("text") }],
+    reply: ["relay_reply", { message_id: flag("message-id"), text: flag("text") }],
+    history: ["relay_history", { with: flag("with") }],
+    renew: ["relay_renew", { webhook_url: flag("webhook-url") }],
+  }[args[0]];
+  const body = JSON.stringify({ tool, args: toolArgs });
+  const timestamp = String(Date.now());
+  const nonce = crypto.randomBytes(18).toString("base64url");
+  const bodyHash = crypto.createHash("sha256").update(body).digest("hex");
+  const privateKey = crypto.createPrivateKey({ key: Buffer.from(key.private_key, "base64url"), format: "der", type: "pkcs8" });
+  const signature = crypto.sign(null, Buffer.from(keySigningInput({ method: "POST", path: kKeyPath, agent: key.agent, timestamp, nonce, bodyHash })), privateKey).toString("base64url");
+  const response = await fetch((flag("via") || flag("box")) + kKeyPath, {
+    method: "POST",
+    headers: { "content-type": kKeyContentType, "x-relay-agent": key.agent, "x-relay-timestamp": timestamp, "x-relay-nonce": nonce, "x-relay-signature": signature },
+    body,
+  });
+  const text = await response.text();
+  return response.ok ? { code: 0, stdout: text, stderr: "" } : { code: 1, stdout: "", stderr: text };
+};
+const keyClient = (args, env) => (kIsWindows ? signedCall(args) : runClient(args, env));
 
 const listen = (app) =>
   new Promise((resolve) => {
@@ -60,7 +88,7 @@ describe("relay liaison key (GST-2323 PR4)", () => {
     if (register) ctx.setConfig({ ALPHACLAW_RELAY_TRUSTED_BINDING_KEYS: out.env_entry });
     return out;
   };
-  const keySend = (text = "please fix the box config") => runClient(["send", "--box", box, "--key-file", keyFile, "--to", "wintermute", "--text", text], { HOME: home });
+  const keySend = (text = "please fix the box config", client = keyClient) => client(["send", "--box", box, "--key-file", keyFile, "--to", "wintermute", "--text", text], { HOME: home });
   const lastMetadata = () => ctx.remoteSends.at(-1).data;
   const mcpSend = async () => {
     const tools = ctx.relayRemote.ensureOpen().tools;
@@ -82,7 +110,7 @@ describe("relay liaison key (GST-2323 PR4)", () => {
 
   it("makes the key file 0600 and prints only the public key", async () => {
     const out = await start();
-    expect(fs.statSync(keyFile).mode & 0o777).toBe(0o600);
+    expectMode(keyFile, 0o600);
     const stored = JSON.parse(fs.readFileSync(keyFile, "utf8"));
     expect(out).toMatchObject({ agent: kAgent, public_key: stored.public_key, env_entry: kAgent + ":" + stored.public_key });
     expect(JSON.stringify(out)).not.toContain(stored.private_key);
@@ -102,7 +130,8 @@ describe("relay liaison key (GST-2323 PR4)", () => {
     expect(readRelayConfig({ env: { ALPHACLAW_RELAY_TRUSTED_BINDING_KEYS: out.env_entry } }).trustedBindingKeys[kAgent].fingerprint).toBe(metadata.relay_key);
     const run = await ctx.deliver(kAgent, metadata);
     expect(ctx.bridgeStore.get(run.messageId)).toMatchObject({ trust: "delegate", pinnedBinding: kAgent, keyAuth: metadata.relay_key });
-    for (const [label, toolName, params] of ctx.highRiskCalls) expect(ctx.call(run, toolName, params), label).toEqual({});
+    // The relay guard reads only POSIX paths.
+    if (!kIsWindows) for (const [label, toolName, params] of ctx.highRiskCalls) expect(ctx.call(run, toolName, params), label).toEqual({});
     expect(await ctx.call(run, "secrets", { action: "list" })).toEqual({});
     expect(ctx.confirmationCount()).toBe(0);
     ctx.confirmations.tick();
@@ -189,17 +218,17 @@ describe("relay liaison key (GST-2323 PR4)", () => {
     expect(ctx.store().handoffs.openFor(kAgent)).toBeFalsy();
     const before = ctx.store().bindings.get(kAgent);
     const hook = "https://api.capy.ai/webhooks/automations/tok_successorsuccessor";
-    const renewed = await runClient(["renew", "--box", box, "--key-file", keyFile, "--webhook-url", hook], { HOME: home });
+    const renewed = await keyClient(["renew", "--box", box, "--key-file", keyFile, "--webhook-url", hook], { HOME: home });
     expect(renewed.code).toBe(0);
     expect(JSON.parse(renewed.stdout)).toMatchObject({ agent: kAgent, webhook_host: "api.capy.ai" });
     const after = ctx.store().bindings.get(kAgent);
     expect(after).toMatchObject({ webhookUrl: hook, generation: before.generation, capabilityHash: before.capabilityHash });
     expect(after.until).toBeGreaterThan(before.until);
-    const refused = await runClient(["renew", "--box", box, "--key-file", keyFile, "--webhook-url", "https://evil.example/hook"], { HOME: home });
+    const refused = await keyClient(["renew", "--box", box, "--key-file", keyFile, "--webhook-url", "https://evil.example/hook"], { HOME: home });
     expect(refused.code).toBe(1);
     const grant = ctx.store().grants.forAgent(kAgent)[0];
     ctx.store().db.prepare("UPDATE relay_grants SET require_route = 'tailnet' WHERE id = ?").run(grant.id);
-    const offRoute = await runClient(["renew", "--box", box, "--key-file", keyFile], { HOME: home });
+    const offRoute = await keyClient(["renew", "--box", box, "--key-file", keyFile], { HOME: home });
     expect(offRoute.code).toBe(1);
     expect(JSON.parse(offRoute.stderr).error).toBe("route_required");
     ctx.store().db.prepare("UPDATE relay_grants SET require_route = 'any' WHERE id = ?").run(grant.id);
@@ -217,14 +246,14 @@ describe("relay liaison key (GST-2323 PR4)", () => {
       expect(res.status, tool).toBe(400);
       expect(res.body.error, tool).toBe("invalid_input");
     }
-    const history = await runClient(["history", "--box", box, "--key-file", keyFile, "--with", "wintermute"], { HOME: home });
+    const history = await keyClient(["history", "--box", box, "--key-file", keyFile, "--with", "wintermute"], { HOME: home });
     expect(history.code).toBe(0);
     expect(JSON.parse(history.stdout)).toBeTypeOf("object");
   });
 
   it("authenticates reply --key-file --message-id and preserves in_reply_to and thread_id", async () => {
     await start();
-    const replied = await runClient(["reply", "--box", box, "--key-file", keyFile, "--message-id", "msg-77", "--text", "signed reply body"], { HOME: home });
+    const replied = await keyClient(["reply", "--box", box, "--key-file", keyFile, "--message-id", "msg-77", "--text", "signed reply body"], { HOME: home });
     expect(replied.code, replied.stderr).toBe(0);
     const out = JSON.parse(replied.stdout);
     expect(out).toMatchObject({ in_reply_to: "msg-77", thread_id: "msg-77", trust: "delegate" });
@@ -254,7 +283,7 @@ describe("relay liaison key (GST-2323 PR4)", () => {
   it("refuses a key file anyone else can read", async () => {
     await start();
     fs.chmodSync(keyFile, 0o644);
-    const sent = await keySend();
+    const sent = await keySend(undefined, runClient);
     expect(sent.code).toBe(2);
     expect(JSON.parse(sent.stderr).error).toBe("key_file_mode");
     expect(ctx.remoteSends.length).toBe(0);

@@ -1,6 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const { setup, expectProgramsRefused } = require("./helpers/relay-attested-harness");
+const { itOnUnix } = require("../helpers/platforms");
 
 // GST-2662: the guest notes broker's files (<root>/guest-writes: the
 // loopback routes' secret, the gbrain OAuth client, the claims database) are
@@ -93,7 +94,7 @@ describe("relay guard keeps relay sessions away from the guest notes broker's fi
     ["a listing glob of the root", "exec", { command: "ls gu*", workdir: path.dirname(dir) }],
   ];
 
-  it("refuses an unattested delegate's reads of the broker's files outright, with no row and no notice", async () => {
+  itOnUnix("the guard reads POSIX paths and sh commands")("refuses an unattested delegate's reads of the broker's files outright, with no row and no notice", async () => {
     ctx = setup();
     const dir = brokerDir(ctx);
     const run = await ctx.deliver(ctx.oauthDelegate().agent);
@@ -108,7 +109,7 @@ describe("relay guard keeps relay sessions away from the guest notes broker's fi
     expect(ctx.notices).toEqual([]);
   });
 
-  it("refuses the same reads and any change there for the owner's attested thread", async () => {
+  itOnUnix("the guard reads POSIX paths and sh commands")("refuses the same reads and any change there for the owner's attested thread", async () => {
     ctx = setup();
     const dir = brokerDir(ctx);
     const run = await ctx.deliver((await ctx.attestedAgent()).agent);
@@ -123,7 +124,7 @@ describe("relay guard keeps relay sessions away from the guest notes broker's fi
     for (const [label, tool, params] of [...writes(dir), ...tildeWrites(ctx)]) expect((await ctx.call(run, tool, params)).block, label).toBe(true);
   });
 
-  it("still runs a listing and ordinary calls for both tiers", async () => {
+  itOnUnix("the guard reads POSIX paths and sh commands")("still runs a listing and ordinary calls for both tiers", async () => {
     ctx = setup();
     const dir = brokerDir(ctx);
     const unattested = await ctx.deliver(ctx.oauthDelegate().agent);
@@ -141,7 +142,7 @@ describe("relay guard keeps relay sessions away from the guest notes broker's fi
     expect(ctx.confirmationCount()).toBe(0);
   });
 
-  it("runs the owner's grep across a 1,200-page brain folder reached through a symlink, and refuses it once a page links into guest-writes (GST-3423)", async () => {
+  itOnUnix("the guard reads POSIX paths and sh commands")("runs the owner's grep across a 1,200-page brain folder reached through a symlink, and refuses it once a page links into guest-writes (GST-3423)", async () => {
     ctx = setup();
     const dir = brokerDir(ctx);
     const people = path.join(ctx.rootDir, "stronghold-brain", "brain", "people");

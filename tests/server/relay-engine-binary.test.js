@@ -4,6 +4,7 @@ const os = require("os");
 const path = require("path");
 const { resolveEnginePlatform, engineFileName, ensureEngineBinary } = require("../../lib/server/relay/engine-binary");
 const { kRelayEngineSha256, kRelayEngineVersion } = require("../../lib/server/relay/constants");
+const { expectMode } = require("../helpers/platforms");
 
 const quiet = { log: () => {}, warn: () => {} };
 const sha = (buffer) => crypto.createHash("sha256").update(buffer).digest("hex");
@@ -45,7 +46,7 @@ describe("relay engine binary", () => {
     const result = await ensureEngineBinary({ binDir: dir, fetchImpl, target: "linux-x64", pins: { "linux-x64": sha(body) }, logger: quiet });
     expect(result).toEqual({ path: path.join(dir, engineFileName("linux-x64")), target: "linux-x64", downloaded: true });
     expect(fetchImpl.calls[0]).toBe("https://github.com/AgentWorkforce/relaycast/releases/download/v" + kRelayEngineVersion + "/relaycast-engine-" + kRelayEngineVersion + "-linux-x64");
-    expect(fs.statSync(result.path).mode & 0o777).toBe(0o755);
+    expectMode(result.path, 0o755);
     expect(fs.readdirSync(dir)).toEqual([engineFileName("linux-x64")]);
   });
 

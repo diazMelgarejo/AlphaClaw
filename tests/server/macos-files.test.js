@@ -3,6 +3,7 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { itOnUnix } = require("../helpers/platforms");
 
 const kMiB = 1024 * 1024;
 const kHourMs = 60 * 60_000;
@@ -54,7 +55,7 @@ describe("macOS: lsof readings", () => {
     expect(readOpenRecordsSync({ run: fakeRun([]) })).toEqual([]);
   });
 
-  it("scans the temp folder's holders, whatever the letter case lsof prints", () => {
+  itOnUnix("reads lsof output, which has POSIX paths")("scans the temp folder's holders, whatever the letter case lsof prints", () => {
     const { scanTmpHolders } = require("../../lib/server/disk-space/temp-dir-watch");
     const held = writeFile(path.join(base, "held.bin"));
     const run = fakeRun([{ file: held, name: held.toUpperCase().replace(/HELD\.BIN$/, "held.bin") }], { ps: "  4242 python3 job.py --password=hunter2xyz\n" });
@@ -238,7 +239,7 @@ describe("macOS: guest file pickup", () => {
     return pickupScratchFile({ filePath, scratchRoot: path.join(base, "m"), memberSlug: kMember, memberUid: uid, maxBytes: 1024, fsModule, platform: "darwin", procFdDir: path.join(base, "no-proc") });
   };
 
-  it("reads a plain file without /proc, refusing symlinks in the whole path", () => {
+  itOnUnix("opening without following symlinks needs Linux or macOS")("reads a plain file without /proc, refusing symlinks in the whole path", () => {
     const file = path.join(scratch, "sub", "notes.txt");
     fs.mkdirSync(path.dirname(file));
     fs.writeFileSync(file, "hello");
@@ -248,7 +249,7 @@ describe("macOS: guest file pickup", () => {
     expect(flags & kNoFollowAny).toBe(kNoFollowAny);
   });
 
-  it("refuses a parent folder swapped for a symlink around the open", () => {
+  itOnUnix("opening without following symlinks needs Linux or macOS")("refuses a parent folder swapped for a symlink around the open", () => {
     const sub = path.join(scratch, "sub");
     const elsewhere = path.join(base, "elsewhere");
     fs.mkdirSync(sub);
@@ -274,7 +275,7 @@ describe("macOS: guest file pickup", () => {
 });
 
 describe("macOS: other readings", () => {
-  it("opens the OpenClaw state dir refusing symlinks in the whole path", () => {
+  itOnUnix("needs process.getuid")("opens the OpenClaw state dir refusing symlinks in the whole path", () => {
     const { prepareOpenclawStateDirModes } = require("../../lib/server/openclaw-state-dir-modes");
     const state = path.join(base, ".openclaw");
     fs.mkdirSync(state);
@@ -285,7 +286,7 @@ describe("macOS: other readings", () => {
     expect(fs.statSync(state).mode & 0o2000).toBe(0);
   });
 
-  it("reports open files from lsof, and unavailable when lsof fails", async () => {
+  itOnUnix("reads lsof output, which has POSIX paths")("reports open files from lsof, and unavailable when lsof fails", async () => {
     const { createDiskReader } = require("../../lib/server/box-status/disk");
     const file = writeFile(path.join(base, "state", "db.sqlite"));
     const read = (runCommand) =>

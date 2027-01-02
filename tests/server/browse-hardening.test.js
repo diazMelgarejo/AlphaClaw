@@ -301,6 +301,8 @@ describe("server/routes/browse secret-store, symlink, move, and restore hardenin
     fs.writeFileSync(path.join(rootDir, "workspace", "notes.md"), "original\n");
 
     runGit(rootDir, "init -q");
+    // Git for Windows would restore with CRLF line ends.
+    runGit(rootDir, "config core.autocrlf false");
     runGit(rootDir, "config user.email test@example.com");
     runGit(rootDir, "config user.name Test User");
     runGit(rootDir, "add .");

@@ -20,6 +20,7 @@
 // every real spawn/execFile resolve the shim. ALPHACLAW_ROOT_DIR must be set
 // before ANY lib/server require — constants.js captures kRootDir at load.
 
+const { itOnUnix } = require("../helpers/platforms");
 const crypto = require("crypto");
 const fs = require("fs");
 const net = require("net");
@@ -255,7 +256,7 @@ describe("gateway reap e2e (real child processes via PATH-shimmed openclaw)", ()
     fs.rmSync(kTmpRoot, { recursive: true, force: true });
   });
 
-  it("SIGKILL-escalates a managed gateway child that ignores SIGTERM (stopGatewayChildAndWait)", async () => {
+  itOnUnix("the fake openclaw is a shell script")("SIGKILL-escalates a managed gateway child that ignores SIGTERM (stopGatewayChildAndWait)", async () => {
     // The fake `gateway run` execs (same PID) into a node process that
     // installs a SIGTERM no-op handler BEFORE writing its pidfile — pidfile
     // presence guarantees the trap is armed when the test sends SIGTERM.
@@ -323,7 +324,7 @@ describe("gateway reap e2e (real child processes via PATH-shimmed openclaw)", ()
     expect(elapsedMs).toBeLessThan(5000);
   });
 
-  it("the stop ladder reaps a REAL launcher→worker tree that ignores SIGTERM as one process group (the detached spawn), SIGKILL after the grace, both pids dead", async () => {
+  itOnUnix("the fake openclaw is a shell script")("the stop ladder reaps a REAL launcher→worker tree that ignores SIGTERM as one process group (the detached spawn), SIGKILL after the grace, both pids dead", async () => {
     // The fake `gateway run` is a launcher that forks a SIGTERM-ignoring
     // worker and waits on it — the production shape (openclaw.mjs → worker).
     // A SIGKILL to the launcher alone would orphan the worker; the ladder
@@ -404,7 +405,7 @@ describe("gateway reap e2e (real child processes via PATH-shimmed openclaw)", ()
     });
   });
 
-  it("stopGatewayForShutdown aborts an in-flight cold restart's ready wait and reaps the spawned child inside its budget", async () => {
+  itOnUnix("the fake openclaw is a shell script")("stopGatewayForShutdown aborts an in-flight cold restart's ready wait and reaps the spawned child inside its budget", async () => {
     // `gateway run` ignores SIGTERM and never listens, so the restart parks
     // in its ready wait; shutdown must end that wait within a poll tick and
     // reap the child by SIGKILL inside the shutdown slice — never wait out

@@ -145,7 +145,7 @@ describe("lib/cli/git-sync performGitSync", () => {
       }),
     });
     performGitSync({ git, ...baseInput({ openclawDir: "/data/.openclaw" }) });
-    const repoEnv = { GIT_DIR: "/data/.openclaw/.git", GIT_WORK_TREE: "/data" };
+    const repoEnv = { GIT_DIR: path.resolve("/data/.openclaw/.git"), GIT_WORK_TREE: "/data" };
     const status = calls.find((c) => c.args[0] === "status");
     expect(status.args.slice(-2)).toEqual(["--", "."]);
     expect(status.opts.cwd).toBeUndefined();

@@ -5,6 +5,8 @@ const os = require("os");
 const path = require("path");
 
 const { createGitPushChecks, normalizeGitPushChecksConfig, helperChainOf } = require("../../lib/server/git-push-checks");
+const { itOnUnix, expectMode } = require("../helpers/platforms");
+const { toPosixPath } = require("../helpers/posix-paths");
 
 // GST-2960: a boot step ran gh auth setup-git, which put gh's helper (the
 // box user's GITHUB_TOKEN) at the front of the global credential chain. A
@@ -106,7 +108,7 @@ describe("git push checks", () => {
     }
   });
 
-  it("uses the login AlphaClaw's git wrapper adds for a checkout in the OpenClaw folder, and for no other", async () => {
+  itOnUnix("the git wrapper is a shell script")("uses the login AlphaClaw's git wrapper adds for a checkout in the OpenClaw folder, and for no other", async () => {
     const ctx = setup({ pin: false });
     const inside = path.join(ctx.openclawDir, "workspace", "notes");
     ctx.git(ctx.root, ["clone", "-q", ctx.work, inside]);
@@ -240,7 +242,7 @@ describe("git push checks", () => {
     expect(message).not.toContain("health data");
     const listPath = message.match(/Full list: (\S+)\.\n/)[1];
     expect(listPath.startsWith(path.join(ctx.openclawDir, ".alphaclaw"))).toBe(true);
-    expect(fs.statSync(listPath).mode & 0o777).toBe(0o600);
+    expectMode(listPath, 0o600);
     expect(fs.readFileSync(listPath, "utf8")).toContain("exports/d.xml");
     expect(logged.join("\n")).not.toContain("exports/");
 
@@ -268,7 +270,7 @@ describe("git push checks", () => {
       const store = path.join(ctx.root, "stored-credentials");
       const saved = "http://agents:" + kRepoToken + "@127.0.0.1:" + server.address().port + "\n";
       fs.writeFileSync(store, saved);
-      ctx.git(ctx.work, ["config", "--global", "--add", "credential.helper", "store --file=" + store]);
+      ctx.git(ctx.work, ["config", "--global", "--add", "credential.helper", "store --file=" + toPosixPath(store)]);
       ctx.git(ctx.work, ["remote", "set-url", "origin", origin + "/acme/private.git"]);
       const checks = createGitPushChecks({
         openclawDir: ctx.openclawDir,
@@ -330,7 +332,7 @@ describe("git push checks config", () => {
         intervalMinutes: 1,
         stuckMinutes: 99999,
       }),
-    ).toEqual({ checkouts: [{ path: "/srv/a", remote: "origin" }, { path: "/srv/b", remote: "origin", name: "B repo" }], intervalMinutes: 5, stuckMinutes: 10080 });
+    ).toEqual({ checkouts: [{ path: path.resolve("/srv/a"), remote: "origin" }, { path: path.resolve("/srv/b"), remote: "origin", name: "B repo" }], intervalMinutes: 5, stuckMinutes: 10080 });
   });
 
   it("reads the helper chain in config order and lets an empty value clear it", () => {

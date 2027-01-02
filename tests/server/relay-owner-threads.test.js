@@ -8,6 +8,7 @@ const { kRelayGuardPluginId } = require("../../lib/server/relay/guard-entry");
 const { classifyAnchor, classifyRisk, gatewayRestartOf, mainOpenclawAnchorOf } = require("../../lib/plugin/relay-guard/confirm");
 const { kOwnerThreadPluginActions } = require("../../lib/plugin/relay-guard/policy");
 const { kOtherOwner, guardedConfig, setup, expectHeldWithTap, expectProgramsRefused } = require("./helpers/relay-attested-harness");
+const { itOnUnix } = require("../helpers/platforms");
 
 // GST-2323 PR2: the owner's own attested Capy thread (attested binding, the
 // box's org, an owner on ALPHACLAW_RELAY_CAPY_OWNERS) is trusted like the
@@ -320,7 +321,7 @@ describe("relay owner threads (GST-2323 PR2): the trust anchor stays refused", (
     expect(ctx.notices).toEqual([]);
   });
 
-  it("refuses a guard change written into a file openclaw.json includes, resolved as OpenClaw does, and keeps other include edits open", async () => {
+  itOnUnix("the guard reads POSIX paths and sh commands")("refuses a guard change written into a file openclaw.json includes, resolved as OpenClaw does, and keeps other include edits open", async () => {
     ctx = setup();
     const dir = path.dirname(ctx.openclawJson);
     const root = guardedConfig(ctx.rootDir);
@@ -371,7 +372,7 @@ describe("relay owner threads (GST-2323 PR2): the trust anchor stays refused", (
     expect(await ctx.call(run, "plugins", { action: "disable", pluginId: "voice-call" })).toEqual({});
   });
 
-  it("refuses an exec whose workdir lies inside the relay's directory or AlphaClaw's installed code, unless it only reads", async () => {
+  itOnUnix("the guard reads POSIX paths and sh commands")("refuses an exec whose workdir lies inside the relay's directory or AlphaClaw's installed code, unless it only reads", async () => {
     ctx = setup();
     const run = await ctx.deliver((await ctx.attestedAgent()).agent);
     const relay = path.join(ctx.rootDir, "relay");
@@ -410,7 +411,7 @@ describe("relay owner threads (GST-2323 PR2): over-refusals fixed", () => {
     "openclaw message send --channel telegram --target 123 --message='gateway restart is next; do not touch ALPHACLAW_ROOT_DIR'",
   ];
 
-  it("runs the native CLI harness's edit shape (old_string and new_string plus the same edits[0]) on openclaw.json", async () => {
+  itOnUnix("the guard reads POSIX paths and sh commands")("runs the native CLI harness's edit shape (old_string and new_string plus the same edits[0]) on openclaw.json", async () => {
     ctx = setup();
     expect(classifyAnchor({ toolName: "edit", params: harnessEdit(ctx), rootDir: ctx.rootDir })).toBeNull();
     expect(classifyAnchor({ toolName: "edit", params: { path: ctx.openclawJson, oldText: '"bind": "loopback"', newText: '"bind": "lan"', edits: [{ oldText: '"bind": "loopback"', newText: '"bind": "lan"' }] }, rootDir: ctx.rootDir })).toBeNull();
@@ -422,7 +423,7 @@ describe("relay owner threads (GST-2323 PR2): over-refusals fixed", () => {
     expect(ctx.confirmationCount()).toBe(0);
   });
 
-  it("runs openclaw agent and openclaw message send whose quoted free text mentions config or plugins", async () => {
+  itOnUnix("the guard reads POSIX paths and sh commands")("runs openclaw agent and openclaw message send whose quoted free text mentions config or plugins", async () => {
     ctx = setup();
     for (const command of messagingCommands) {
       expect(classifyAnchor({ toolName: "exec", params: { command }, rootDir: ctx.rootDir }), command).toBeNull();

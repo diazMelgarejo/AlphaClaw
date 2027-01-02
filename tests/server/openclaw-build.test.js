@@ -3,6 +3,7 @@ const os = require("os");
 const path = require("path");
 const { execFileSync } = require("child_process");
 const { describeExecutingBuild, resolvePackageBin, withPinnedOpenclawOnPath } = require("../../lib/server/openclaw-build");
+const { itOnUnix } = require("../helpers/platforms");
 
 describe("bounded executing-build identity", () => {
   let root;
@@ -66,7 +67,7 @@ describe("bounded executing-build identity", () => {
     expect(describeExecutingBuild({ installDir: root, fsModule })).toBeNull();
   });
 
-  it("refuses a real package.json FIFO without blocking", () => {
+  itOnUnix("needs a real FIFO")("refuses a real package.json FIFO without blocking", () => {
     const directory = path.join(root, "node_modules/openclaw");
     build(directory);
     const file = path.join(directory, "package.json");

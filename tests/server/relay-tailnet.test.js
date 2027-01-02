@@ -1,4 +1,5 @@
 const childProcess = require("child_process");
+const crypto = require("crypto");
 const fs = require("fs");
 const http = require("http");
 const net = require("net");
@@ -19,6 +20,8 @@ const {
 const { buildRelayCards } = require("../../lib/server/relay/doctor-card");
 const { classifyAnchor, classifyKeyRead } = require("../../lib/plugin/relay-guard/confirm");
 const { setup } = require("./helpers/relay-attested-harness");
+const { keySigningInput, kKeyPath, kKeyContentType } = require("../../lib/server/relay/key-auth");
+const { kIsWindows, itOnUnix, expectMode } = require("../helpers/platforms");
 
 // GST-2368: the relay's client paths over the operator's tailnet. tailscaled
 // (userspace) serves a tailnet port with a PROXY v2 header to a loopback
@@ -96,10 +99,37 @@ const close = (server) => new Promise((resolve) => (server ? server.close(() => 
 
 const runClient = (args, env = {}) =>
   new Promise((resolve) => {
-    childProcess.execFile(process.execPath, [kScript, ...args], { env: { PATH: process.env.PATH, HOME: env.HOME || os.tmpdir(), ...env }, timeout: 20000 }, (error, stdout, stderr) =>
+    childProcess.execFile(process.execPath, [kScript, ...args], { env: { PATH: process.env.PATH, HOME: env.HOME || os.tmpdir(), USERPROFILE: env.HOME || os.tmpdir(), ...env }, timeout: 20000 }, (error, stdout, stderr) =>
       resolve({ code: error ? error.code : 0, stdout, stderr }),
     );
   });
+
+// Windows cannot mark a key file private, so the client refuses every
+// --key-file there. The box side still works: sign and post what it would.
+const signedCall = async (args) => {
+  const flag = (name) => (args.includes("--" + name) ? args[args.indexOf("--" + name) + 1] : undefined);
+  const key = JSON.parse(fs.readFileSync(flag("key-file"), "utf8"));
+  const [tool, toolArgs] = {
+    send: ["relay_send", { to: flag("to"), text: flag("text") }],
+    reply: ["relay_reply", { message_id: flag("message-id"), text: flag("text") }],
+    history: ["relay_history", { with: flag("with") }],
+    renew: ["relay_renew", { webhook_url: flag("webhook-url") }],
+  }[args[0]];
+  const body = JSON.stringify({ tool, args: toolArgs });
+  const timestamp = String(Date.now());
+  const nonce = crypto.randomBytes(18).toString("base64url");
+  const bodyHash = crypto.createHash("sha256").update(body).digest("hex");
+  const privateKey = crypto.createPrivateKey({ key: Buffer.from(key.private_key, "base64url"), format: "der", type: "pkcs8" });
+  const signature = crypto.sign(null, Buffer.from(keySigningInput({ method: "POST", path: kKeyPath, agent: key.agent, timestamp, nonce, bodyHash })), privateKey).toString("base64url");
+  const response = await fetch((flag("via") || flag("box")) + kKeyPath, {
+    method: "POST",
+    headers: { "content-type": kKeyContentType, "x-relay-agent": key.agent, "x-relay-timestamp": timestamp, "x-relay-nonce": nonce, "x-relay-signature": signature },
+    body,
+  });
+  const text = await response.text();
+  return response.ok ? { code: 0, stdout: text, stderr: "" } : { code: 1, stdout: "", stderr: text };
+};
+const keyClient = (args, env) => (kIsWindows ? signedCall(args) : runClient(args, env));
 
 const whoisStub = (known = { [kPeer]: { node: "liaison.tailnet.ts.net", nodeId: "n1", tags: ["tag:relay-liaison"], user: null } }) => async (address, port) =>
   known[address] || known[forwarded.get(address + ":" + port)] || null;
@@ -124,7 +154,8 @@ describe("PROXY v2 header", () => {
 describe("WhoIs over tailscaled's socket", () => {
   it("asks about the TCP connection and answers null or an error when there is no usable record", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tailnet-whois-"));
-    const socketPath = path.join(dir, "s.sock");
+    // Windows listens on named pipes, not on socket files.
+    const socketPath = kIsWindows ? `\\\\.\\pipe\\${path.basename(dir)}` : path.join(dir, "s.sock");
     const asked = [];
     let answer = [200, JSON.stringify({ Node: { Name: "liaison.tailnet.ts.net.", StableID: "n1", Tags: ["tag:relay-liaison"] } })];
     const server = http.createServer((req, res) => {
@@ -191,7 +222,7 @@ describe("relay over the tailnet route (GST-2368)", () => {
     ctx.setConfig({ ALPHACLAW_RELAY_TRUSTED_BINDING_KEYS: out.env_entry });
     return { box, keyFile: out.key_file, tailnet: "http://127.0.0.1:" + serve.address().port, ingressPort };
   };
-  const send = (box, keyFile, extra = []) => runClient(["send", "--box", box, "--key-file", keyFile, "--to", "wintermute", "--text", "hello", ...extra], { HOME: home });
+  const send = (box, keyFile, extra = []) => keyClient(["send", "--box", box, "--key-file", keyFile, "--to", "wintermute", "--text", "hello", ...extra], { HOME: home });
 
   it("stamps relay_route tailnet on a key-signed send that came through the ingress, and public otherwise", async () => {
     const { box, keyFile, tailnet } = await start();
@@ -359,7 +390,7 @@ describe("relay over the tailnet route (GST-2368)", () => {
     expect(lines).toHaveLength(6);
   });
 
-  it("goes through a userspace tailscaled's loopback HTTP proxy with --proxy", async () => {
+  itOnUnix("the client refuses a key file Windows cannot mark private")("goes through a userspace tailscaled's loopback HTTP proxy with --proxy", async () => {
     const { box, keyFile, tailnet } = await start();
     const seen = [];
     const proxy = http.createServer((req, res) => {
@@ -410,7 +441,7 @@ describe("tailnet service", () => {
     const runTailscale = async ({ args }) => {
       const keyFile = args.find((arg) => arg.startsWith("--auth-key=file:"))?.slice("--auth-key=file:".length) || null;
       const input = keyFile ? fs.readFileSync(keyFile, "utf8") : undefined;
-      if (keyFile) expect(fs.statSync(keyFile).mode & 0o777).toBe(0o600);
+      if (keyFile) expectMode(keyFile, 0o600);
       calls.push({ args, input, keyFile });
       if (args[0] === "status") {
         if (startingReads > 0) {
@@ -463,7 +494,7 @@ describe("tailnet service", () => {
     const status = t.service.getStatus();
     expect(status).toMatchObject({ mode: "required", phase: "ready", node: { name: "alphaclaw-relay.tail1234.ts.net", addresses: ["100.64.0.1", "fd7a:115c:a1e0::1"], port: 80 }, allowedTags: ["tag:relay-liaison"], authKeySet: true });
     expect(JSON.stringify(status)).not.toContain(kKey);
-    expect(fs.statSync(path.join(relayPaths(t.rootDir).dir, "tailscale")).mode & 0o777).toBe(0o700);
+    expectMode(path.join(relayPaths(t.rootDir).dir, "tailscale"), 0o700);
     t.cleanup();
   });
 
@@ -670,14 +701,15 @@ describe("tailnet settings, sidecar, Doctor and guard", () => {
     const entry = buildRelayBuiltinSidecars({ config: readRelayConfig({ env: { ALPHACLAW_RELAY_TAILNET: "required" } }), paths, target: "linux-x64", findBinary: () => "/usr/sbin/tailscaled" }).find(
       (item) => item.name === kTailscaledSidecarName,
     );
+    const stateDir = path.join("/data/.alphaclaw", "relay", "tailscale");
     expect(entry.command).toEqual([
       "/usr/sbin/tailscaled",
       "--tun=userspace-networking",
-      "--statedir=/data/.alphaclaw/relay/tailscale",
-      "--socket=/data/.alphaclaw/relay/tailscale/tailscaled.sock",
+      "--statedir=" + stateDir,
+      "--socket=" + path.join(stateDir, "tailscaled.sock"),
       "--port=0",
     ]);
-    expect(entry.env).toEqual({ HOME: "/data/.alphaclaw/relay/tailscale", TS_LOGS_DIR: "/data/.alphaclaw/relay/tailscale" });
+    expect(entry.env).toEqual({ HOME: stateDir, TS_LOGS_DIR: stateDir });
   });
 
   it("shows one Doctor card while the route is on and down, P1 when required", () => {

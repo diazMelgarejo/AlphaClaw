@@ -8,6 +8,7 @@ const kinds = require("../../lib/server/fix-probes/kinds");
 const { classifyLongReply } = require("../../lib/server/relay/bridge");
 const { openBridgeStore } = require("../../lib/server/relay/bridge-store");
 const webhooksDb = require("../../lib/server/db/webhooks");
+const { kIsWindows } = require("../helpers/platforms");
 
 // GST-3436: fix probes prove on the live box that a fix is still in. Every
 // fixture here is synthetic.
@@ -96,7 +97,7 @@ describe("fix probes config", () => {
       ],
     }, { workspaceDir });
     expect(dailyAtUtc).toBe("07:30");
-    expect(fileRoots).toEqual(["/srv/ws", "/srv/plugins"]);
+    expect(fileRoots).toEqual([path.resolve("/srv/ws"), path.resolve("/srv/plugins")]);
     expect(probes.map((probe) => probe.name)).toEqual(["push", "plugin-file"]);
     const byIndex = Object.fromEntries(invalid.map((entry) => [entry.index, entry]));
     expect(byIndex[1]).toMatchObject({ code: "fix_probe_invalid", field: "name" });
@@ -210,7 +211,9 @@ describe("fix probe kinds", () => {
     fs.writeFileSync(path.join(ws, "openclaw.json"), "{}");
     fs.symlinkSync(path.join(root, ".env"), path.join(ws, "notes.md"));
     fs.writeFileSync(path.join(ws, "big.md"), Buffer.alloc(3 * 1024 * 1024, 97));
-    execFileSync("mkfifo", [path.join(ws, "pipe.md")]);
+    // Windows has no FIFO files, so there is no pipe to refuse there.
+    const pipes = kIsWindows ? [] : ["pipe.md"];
+    for (const name of pipes) execFileSync("mkfifo", [path.join(ws, name)]);
     const roots = [ws, plugins];
     const check = (file, expect) => kinds.runFileCheck({ name: "f", issue: "GST-4", kind: "file_check", file, expect }, { roots });
     expect(check(path.join(plugins, "guard", "index.js"), { containsAll: [kMarker] })).toMatchObject({ ok: true, observed: { markersFound: 1 } });
@@ -218,7 +221,7 @@ describe("fix probe kinds", () => {
     expect(check(path.join(ws, "AGENTS.md"), { maxChars: 200 })).toMatchObject({ ok: false, code: "above_max_chars", observed: { chars: 300 } });
     expect(check(path.join(ws, "AGENTS.md"), { maxChars: 400 })).toMatchObject({ ok: true });
     expect(check(path.join(ws, "missing.md"), { maxChars: 400 })).toMatchObject({ ok: false, code: "file_missing" });
-    for (const name of ["auth-profiles.json", "openclaw.json", "notes.md", "big.md", "pipe.md"]) {
+    for (const name of ["auth-profiles.json", "openclaw.json", "notes.md", "big.md", ...pipes]) {
       const result = check(path.join(ws, name), { maxChars: 10 });
       expect(result, name).toMatchObject({ ok: false, code: "file_refused" });
       expect(JSON.stringify(result)).not.toContain("TOKEN");

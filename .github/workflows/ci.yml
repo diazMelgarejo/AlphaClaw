@@ -99,6 +99,23 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ${apt_opts[@]+"${apt_opts[@]}"} zsh
           zsh --version
 
+      # tests/server/origin-proxy-matrix-real-server.test.js puts the server
+      # behind a real nginx (on the runner image) and a real Caddy (not on it,
+      # and too old in Ubuntu's own packages). Without it those cases ran on
+      # no system at all.
+      - name: Install Caddy
+        env:
+          CADDY_VERSION: 2.11.2
+          CADDY_SHA256: 94391dfefe1f278ac8f387ab86162f0e88d87ff97df367f360e51e3cda3df56f
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 5 --retry-all-errors -o caddy.tgz "https://github.com/caddyserver/caddy/releases/download/v${CADDY_VERSION}/caddy_${CADDY_VERSION}_linux_amd64.tar.gz"
+          echo "${CADDY_SHA256}  caddy.tgz" | sha256sum -c -
+          tar -xzf caddy.tgz caddy
+          sudo install -m 755 caddy /usr/local/bin/caddy
+          caddy version
+
       # The JSON report is this run's test inventory (tests/setup-inventory.js
       # adds assertion and retry counts). On pushes to main, collect v8
       # coverage in the same Node 24 pass (scripts/ci/coverage-diff.mjs
@@ -116,6 +133,13 @@ jobs:
       - name: Build the test inventory
         if: always() && matrix.node-version == 24 && hashFiles('test-reports/vitest.json') != ''
         run: node scripts/ci/test-inventory.mjs --out test-reports/inventory.json test-reports/vitest.json
+
+      # Read by the platform-coverage job below.
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.node-version == 24 && hashFiles('test-reports/inventory.json') != ''
+        with:
+          name: platform-inventory-linux
+          path: test-reports/inventory.json
 
       # The tree this run tested and every test file it ran (gstack run
       # evidence, read by the `ci/test-24` profile in .gstack/pregate.json):
@@ -183,11 +207,10 @@ jobs:
         run: bash scripts/ci/inventory-guard.sh
 
   # The macOS port. Linux is covered by the job above. The server does not run
-  # on Windows, but people develop there, so its result is reported only.
+  # on Windows, but people develop there, so a failure there counts as well.
   platforms:
     name: Platform (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.os == 'windows-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -212,4 +235,37 @@ jobs:
         run: pnpm run build:ui
 
       - name: Full test suite
-        run: pnpm test
+        run: pnpm exec vitest run --reporter=default --reporter=json --outputFile=test-reports/vitest.json
+
+      - name: Build the test inventory
+        if: always() && hashFiles('test-reports/vitest.json') != ''
+        run: node scripts/ci/test-inventory.mjs --out test-reports/inventory.json test-reports/vitest.json
+
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('test-reports/inventory.json') != ''
+        with:
+          name: platform-inventory-${{ matrix.os == 'macos-latest' && 'macos' || 'windows' }}
+          path: test-reports/inventory.json
+
+  # A test may be skipped on Windows only if it runs on Linux and on macOS. A
+  # test that runs on just one of those two is listed in tests/platform-only.json.
+  platform-coverage:
+    name: Platform coverage
+    needs: [test, platforms]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          check-latest: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: platform-inventory-*
+          path: platform-inventories
+
+      - name: Compare what ran on each system
+        run: node scripts/ci/platform-coverage.mjs platform-inventories tests/platform-only.json

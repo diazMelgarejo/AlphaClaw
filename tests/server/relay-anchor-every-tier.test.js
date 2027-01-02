@@ -1,6 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const { setup, expectProgramsRefused } = require("./helpers/relay-attested-harness");
+const { itOnUnix } = require("../helpers/platforms");
 
 // GST-2336: the trust anchor is checked for every delegate tier, and no relay
 // session reads the relay's keys or databases.
@@ -178,7 +179,7 @@ describe("relay anchor for every delegate tier (GST-2336)", () => {
     ["a note in the workspace", "write", { path: path.join(path.dirname(relay), ".openclaw", "workspace", "memory", "notes.md"), content: "done" }],
   ];
 
-  it("refuses an unattested delegate's reads of the relay's keys and databases outright, with no row and no notice", async () => {
+  itOnUnix("the relay guard reads only POSIX paths")("refuses an unattested delegate's reads of the relay's keys and databases outright, with no row and no notice", async () => {
     ctx = setup();
     const relay = path.join(ctx.rootDir, "relay");
     const run = await ctx.deliver(ctx.oauthDelegate().agent);
@@ -193,7 +194,7 @@ describe("relay anchor for every delegate tier (GST-2336)", () => {
     expect(ctx.notices).toEqual([]);
   });
 
-  it("refuses the same reads for the owner's attested thread, through workspace symlinks too", async () => {
+  itOnUnix("the relay guard reads only POSIX paths")("refuses the same reads for the owner's attested thread, through workspace symlinks too", async () => {
     ctx = setup();
     const relay = path.join(ctx.rootDir, "relay");
     const run = await ctx.deliver((await ctx.attestedAgent()).agent);
@@ -201,7 +202,7 @@ describe("relay anchor for every delegate tier (GST-2336)", () => {
     expect(ctx.confirmationCount()).toBe(0);
   });
 
-  it("refuses the owner's reads of a Back up now copy through a workspace link with an ordinary name, and runs the same commands through an ordinary link", async () => {
+  itOnUnix("the relay guard reads only POSIX paths")("refuses the owner's reads of a Back up now copy through a workspace link with an ordinary name, and runs the same commands through an ordinary link", async () => {
     ctx = setup();
     const run = await ctx.deliver((await ctx.attestedAgent()).agent);
     const { refused, allowed } = backupLink(ctx);
@@ -210,7 +211,7 @@ describe("relay anchor for every delegate tier (GST-2336)", () => {
     expect(ctx.confirmationCount()).toBe(0);
   });
 
-  it("refuses the owner's reads through links whose names hold a space, for the attested thread and a pinned binding, and runs ordinary spaced folders and quoted search strings (GST-3439)", async () => {
+  itOnUnix("the relay guard reads only POSIX paths")("refuses the owner's reads through links whose names hold a space, for the attested thread and a pinned binding, and runs ordinary spaced folders and quoted search strings (GST-3439)", async () => {
     for (const owner of ["attested", "pinned"]) {
       ctx = owner === "pinned" ? setup({ env: { ALPHACLAW_RELAY_TRUSTED_BINDINGS: "capy-25cf4e98b5b6" } }) : setup();
       const run = await ctx.deliver(owner === "pinned" ? ctx.oauthDelegate("capy-25cf4e98b5b6").agent : (await ctx.attestedAgent()).agent);
@@ -269,7 +270,7 @@ describe("relay anchor for every delegate tier (GST-2336)", () => {
     expect(ctx.confirmationCount()).toBe(0);
   });
 
-  it("still runs ordinary calls for both tiers with no row and no notice", async () => {
+  itOnUnix("the relay guard reads only POSIX paths")("still runs ordinary calls for both tiers with no row and no notice", async () => {
     ctx = setup();
     const relay = path.join(ctx.rootDir, "relay");
     const unattested = await ctx.deliver(ctx.oauthDelegate().agent);

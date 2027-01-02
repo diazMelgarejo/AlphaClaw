@@ -1,5 +1,6 @@
 const path = require("path");
 const { kOtherOwner, setup, capyEnv, expectProgramsRefused } = require("./helpers/relay-attested-harness");
+const { itOnUnix } = require("../helpers/platforms");
 
 // GST-2661: a relay delegate that is not the owner's own thread (no
 // attestation from a listed owner, no pinned binding) keeps no tool that runs
@@ -107,7 +108,7 @@ describe("relay delegates that are not the owner's own thread run no programs (G
     expectProgramsRefused(ctx, { ctx: {} }, "exec", { command: "openclaw agent --session-key agent:main:main -m hi" });
   });
 
-  it("still gives such a delegate its file, web and memory tools, and still holds its high-risk writes for the tap", async () => {
+  itOnUnix("the relay guard reads only POSIX paths")("still gives such a delegate its file, web and memory tools, and still holds its high-risk writes for the tap", async () => {
     ctx = setup();
     const run = await ctx.deliver(ctx.oauthDelegate().agent);
     for (const [toolName, params] of [
@@ -122,7 +123,7 @@ describe("relay delegates that are not the owner's own thread run no programs (G
     expect(ctx.confirmationCount()).toBe(1);
   });
 
-  it("keeps a delegate's relay-file reads on the relay-file refusal", async () => {
+  itOnUnix("the relay guard reads only POSIX paths")("keeps a delegate's relay-file reads on the relay-file refusal", async () => {
     ctx = setup();
     const run = await ctx.deliver(ctx.oauthDelegate().agent);
     const relay = path.join(ctx.rootDir, "relay");

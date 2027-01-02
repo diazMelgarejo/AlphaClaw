@@ -6,6 +6,7 @@ const {
   buildManagedPaths,
   migrateManagedInternalFiles,
 } = require("../../lib/server/internal-files-migration");
+const { expectMode } = require("../helpers/platforms");
 
 const createTempOpenclawDir = () =>
   fs.mkdtempSync(path.join(os.tmpdir(), "alphaclaw-managed-files-test-"));
@@ -94,7 +95,7 @@ describe("server/internal-files-migration", () => {
     expect(fs.readFileSync(managedPaths.hourlyGitSyncPath, "utf8")).toContain(
       "cross-device",
     );
-    expect(fs.statSync(managedPaths.hourlyGitSyncPath).mode & 0o777).toBe(0o755);
+    expectMode(managedPaths.hourlyGitSyncPath, 0o755);
   });
 
   it("skips chmod when the source mode is not finite", () => {

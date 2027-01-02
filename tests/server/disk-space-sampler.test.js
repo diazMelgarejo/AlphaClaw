@@ -1,9 +1,11 @@
 const path = require("path");
 const { parseDiagnosticDirs, readDiskVolumes } = require("../../lib/server/disk-space/sampler");
+const { posixFs } = require("../helpers/posix-paths");
 
 const kGb = 1024 ** 3;
 
-const fakeFs = (layout) => ({
+// The product resolves the Node flag paths, which adds a drive on Windows.
+const fakeFs = (layout) => posixFs({
   realpathSync: (p) => p,
   statSync: (p) => {
     for (let current = p; ; current = path.dirname(current)) {
@@ -16,20 +18,20 @@ const fakeFs = (layout) => ({
     if (layout.statfsFails?.includes(p)) throw new Error("EIO");
     return layout.statfs?.[p] ?? { bsize: 4096, blocks: (100 * kGb) / 4096, bavail: (40 * kGb) / 4096 };
   },
-});
+}, { stripDrive: true });
 
 describe("disk-space sampler", () => {
   it("parses --diagnostic-dir and --report-directory in both forms and ignores the default", () => {
     expect(parseDiagnosticDirs("")).toEqual([]);
     expect(parseDiagnosticDirs("--max-old-space-size=4096 --heapsnapshot-near-heap-limit=2")).toEqual([]);
     expect(parseDiagnosticDirs("--diagnostic-dir=/data/diag --report-directory /data/reports")).toEqual([
-      { id: "diagnostic", path: "/data/diag" },
-      { id: "report", path: "/data/reports" },
+      { id: "diagnostic", path: path.resolve("/data/diag") },
+      { id: "report", path: path.resolve("/data/reports") },
     ]);
-    expect(parseDiagnosticDirs('--diagnostic-dir "/data/my diag"')).toEqual([{ id: "diagnostic", path: "/data/my diag" }]);
-    expect(parseDiagnosticDirs("--diagnostic-dir=rel", { cwd: "/srv" })).toEqual([{ id: "diagnostic", path: "/srv/rel" }]);
+    expect(parseDiagnosticDirs('--diagnostic-dir "/data/my diag"')).toEqual([{ id: "diagnostic", path: path.resolve("/data/my diag") }]);
+    expect(parseDiagnosticDirs("--diagnostic-dir=rel", { cwd: "/srv" })).toEqual([{ id: "diagnostic", path: path.resolve("/srv/rel") }]);
     expect(parseDiagnosticDirs("--diagnostic-dir --inspect")).toEqual([]);
-    expect(parseDiagnosticDirs("--diagnostic-dir=/d --report-directory=/d")).toEqual([{ id: "diagnostic", path: "/d" }]);
+    expect(parseDiagnosticDirs("--diagnostic-dir=/d --report-directory=/d")).toEqual([{ id: "diagnostic", path: path.resolve("/d") }]);
   });
 
   it("reads free = bavail * bsize and size = blocks * bsize, with the mount point", () => {
@@ -60,7 +62,7 @@ describe("disk-space sampler", () => {
     });
     expect(readDiskVolumes({ stateDir: "/data/.openclaw", env: { NODE_OPTIONS: "--diagnostic-dir=/scratch/diag" }, fsImpl })).toEqual([
       { id: "state", path: "/data/.openclaw", status: "unknown", reason: "missing" },
-      { id: "diagnostic", path: "/scratch/diag", status: "unknown", reason: "statfs_failed" },
+      { id: "diagnostic", path: path.resolve("/scratch/diag"), status: "unknown", reason: "statfs_failed" },
     ]);
     const zero = fakeFs({ devs: { "/": 1 }, statfs: { "/s": { bsize: 4096, blocks: 0, bavail: 0 } } });
     expect(readDiskVolumes({ stateDir: "/s", env: {}, fsImpl: zero })[0]).toMatchObject({ status: "unknown", reason: "statfs_invalid" });

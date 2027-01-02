@@ -8,6 +8,7 @@ const { createNotifyOutbox } = require("../../lib/server/notify-outbox");
 const { createUpgradeNotifier } = require("../../lib/server/upgrade-notifier");
 const { createOpenclawRuntime } = require("../../lib/server/openclaw-runtime");
 const { createRunStream } = require("../../lib/server/openclaw-run-stream");
+const { itOnUnix } = require("../helpers/platforms");
 
 const logger = { log() {}, warn() {}, error() {} };
 const roots = [];
@@ -225,7 +226,7 @@ describe("native notification admission", () => {
     expect(cell.lock.getActiveOperation()).toBeNull();
   });
 
-  it("drains a real synthetic process group before releasing its notification lease", async () => {
+  itOnUnix("Windows has no process groups or SIGTERM handlers")("drains a real synthetic process group before releasing its notification lease", async () => {
     const root = temp();
     const bin = path.join(root, "synthetic-native.cjs");
     const started = path.join(root, "started");

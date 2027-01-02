@@ -52,6 +52,7 @@ const {
   expectHeldWithTap,
   expectProgramsRefused,
 } = require("./helpers/relay-attested-harness");
+const { itOnUnix } = require("../helpers/platforms");
 
 describe("relay attested delegates (GST-2323): no owner taps for the owner's attested threads", () => {
   let ctx;
@@ -60,7 +61,7 @@ describe("relay attested delegates (GST-2323): no owner taps for the owner's att
     ctx = null;
   });
 
-  it("runs an attested owner's thread's protected-file, env, guard, config and automations changes with no confirmation row and no notice", async () => {
+  itOnUnix("the relay guard reads only POSIX paths")("runs an attested owner's thread's protected-file, env, guard, config and automations changes with no confirmation row and no notice", async () => {
     ctx = setup();
     const { agent } = await ctx.attestedAgent();
     expect(ctx.relayRemote.resolveDelegate(agent)).toMatchObject({ trust: "delegate", attested: true, attestedOrg: "org_garry", attestedOwner: kOwner });
@@ -219,7 +220,7 @@ describe("relay attested delegates (GST-2323): no owner taps for the owner's att
     expectHeld(ctx.call({ ctx: { sessionKey: "agent:main:relay-" + agent, runId: "relay-" + messageId } }, "write", { path: ctx.openclawJson, content: "{}" }));
   });
 
-  it("holds the rest of a turn after a handoff moves the binding to a new generation", async () => {
+  itOnUnix("the relay guard reads only POSIX paths")("holds the rest of a turn after a handoff moves the binding to a new generation", async () => {
     ctx = setup();
     const { agent, capability, token } = await ctx.attestedAgent();
     const run = await ctx.deliver(agent);
@@ -237,7 +238,7 @@ describe("relay attested delegates (GST-2323): no owner taps for the owner's att
     expect(ctx.call(fresh, "edit", { path: ctx.dotEnv, old_string: "A=1", new_string: "A=2" })).toEqual({});
   });
 
-  it("holds a message with no binding generation, and ends the bypass when the Capy grant is revoked", async () => {
+  itOnUnix("the relay guard reads only POSIX paths")("holds a message with no binding generation, and ends the bypass when the Capy grant is revoked", async () => {
     ctx = setup();
     const { agent } = await ctx.attestedAgent();
     const unfenced = await ctx.deliver(agent, { relay_route: "public" });
@@ -313,7 +314,7 @@ describe("relay attested delegates (GST-2323): the trust anchor is refused outri
     ];
   };
 
-  it("refuses each anchor class for the owner's attested thread with zero confirmation rows and zero notices", async () => {
+  itOnUnix("the relay guard reads only POSIX paths")("refuses each anchor class for the owner's attested thread with zero confirmation rows and zero notices", async () => {
     ctx = setup();
     const { agent } = await ctx.attestedAgent();
     const run = await ctx.deliver(agent);
@@ -384,7 +385,7 @@ describe("relay attested delegates (GST-2323): the trust anchor is refused outri
     expect(ctx.notices).toEqual([]);
   });
 
-  it("classifyAnchor reads the edit tool's oldText, newText and edits shapes, so the owner's other config edits stay open", () => {
+  itOnUnix("the relay guard reads only POSIX paths")("classifyAnchor reads the edit tool's oldText, newText and edits shapes, so the owner's other config edits stay open", () => {
     ctx = setup();
     for (const params of [
       { path: ctx.openclawJson, oldText: '"bind": "loopback"', newText: '"bind": "lan"' },
@@ -395,7 +396,7 @@ describe("relay attested delegates (GST-2323): the trust anchor is refused outri
     }
   });
 
-  it("classifyAnchor leaves the owner's other changes open", () => {
+  itOnUnix("the relay guard reads only POSIX paths")("classifyAnchor leaves the owner's other changes open", () => {
     ctx = setup();
     const open = [
       ["write", { path: ctx.openclawJson, content: JSON.stringify(guardedConfig(ctx.rootDir, { gateway: { bind: "lan" } })) }],
@@ -457,7 +458,7 @@ describe("relay attested delegates (GST-2323): the trust anchor is refused outri
     }
   });
 
-  it("lets an owner-trusted config write reorder anchor plugin entries", () => {
+  itOnUnix("the relay guard reads only POSIX paths")("lets an owner-trusted config write reorder anchor plugin entries", () => {
     ctx = setup();
     const baseCfg = guardedConfig(ctx.rootDir);
     baseCfg.plugins.entries["google-workspace"] = { enabled: true };
@@ -467,7 +468,7 @@ describe("relay attested delegates (GST-2323): the trust anchor is refused outri
     expect(classifyAnchor({ toolName: "write", params: { path: ctx.openclawJson, content: JSON.stringify(reordered, null, 2) }, rootDir: ctx.rootDir })).toBeNull();
   });
 
-  it("lets owner-trusted sessions run ordinary commands that mention extensions", () => {
+  itOnUnix("the relay guard reads only POSIX paths")("lets owner-trusted sessions run ordinary commands that mention extensions", () => {
     ctx = setup();
     const workspace = path.join(ctx.rootDir, ".openclaw", "workspace");
     for (const command of [

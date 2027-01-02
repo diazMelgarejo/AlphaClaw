@@ -3,6 +3,7 @@ const os = require("os");
 const path = require("path");
 const { classifyRisk, classifyAnchor, classifyKeyRead, isProtectedPath, textLineOf } = require("../../lib/plugin/relay-guard/confirm");
 const browse = require("../../lib/server/routes/browse/path-utils");
+const { itOnUnix } = require("../helpers/platforms");
 
 // macOS disks ignore letter case (and NFC/NFD), so another spelling of a
 // folder opens the same file and must get the same verdict.
@@ -13,8 +14,15 @@ const browse = require("../../lib/server/routes/browse/path-utils");
 const foldName = (name) => name.normalize("NFC").toUpperCase().toLowerCase();
 const onDisk = (file) => {
   const parts = path.resolve(String(file)).split("/").filter(Boolean);
+  // The folders above the fixture are known. Listing them is slow: late in a
+  // full run the temp folder holds thousands of other tests' folders.
+  const above = base.split("/").filter(Boolean);
   let at = "/";
-  for (const part of parts) {
+  for (const [index, part] of parts.entries()) {
+    if (index < above.length && at === path.join("/", ...above.slice(0, index)) && foldName(part) === foldName(above[index])) {
+      at = path.join(at, above[index]);
+      continue;
+    }
     let found = part;
     try {
       const names = fs.readdirSync(at);
@@ -137,7 +145,7 @@ describe("relay guard ignores letter case on macOS", () => {
 
   const both = (command, extra = {}) => verdict("exec", { command, ...extra });
 
-  it("holds home, cd, workdir and glob spellings", () => {
+  itOnUnix("the relay guard reads only POSIX paths")("holds home, cd, workdir and glob spellings", () => {
     for (const command of [
       "cat ~/.GBrain/Credentials.json",
       "cat " + root + "/Rel?y/grants.json",
@@ -168,7 +176,7 @@ describe("relay guard ignores letter case on macOS", () => {
     );
   });
 
-  it("treats composed and decomposed folder names, and letters that fold, alike", () => {
+  itOnUnix("the relay guard reads only POSIX paths")("treats composed and decomposed folder names, and letters that fold, alike", () => {
     const cafe = path.join(base, "data", "caf\u00e9");
     const call = (file) => classifyAnchor({ toolName: "write", params: { path: file, content: "x" }, rootDir: cafe, platform: "darwin" });
     expect(call(cafe.normalize("NFD") + "/relay/grants.json")).not.toBeNull();
@@ -178,7 +186,7 @@ describe("relay guard ignores letter case on macOS", () => {
     expect(classifyAnchor({ toolName: "exec", params: { command: "sed -i '' s/a/b/ openclaw.j\u017fon" }, rootDir: cafe, platform: "darwin" })).not.toBeNull();
   });
 
-  it("treats /var and /private/var spellings of a root alike", () => {
+  itOnUnix("the relay guard reads only POSIX paths")("treats /var and /private/var spellings of a root alike", () => {
     const real = path.join(base, "private", "var", "Box");
     put(path.join(real, "relay", "grants.json"));
     fs.symlinkSync(path.join(base, "private", "var"), path.join(base, "var"));
@@ -190,7 +198,7 @@ describe("relay guard ignores letter case on macOS", () => {
     }
   });
 
-  it("protects paths and text lines under the injected platform", () => {
+  itOnUnix("the relay guard reads only POSIX paths")("protects paths and text lines under the injected platform", () => {
     const file = root + "/Relay/grants.json";
     expect(isProtectedPath(file, root, { platform: "darwin" })).toBe(true);
     expect(isProtectedPath(file, root, { platform: "linux" })).toBe(false);
@@ -199,7 +207,7 @@ describe("relay guard ignores letter case on macOS", () => {
     expect(textLineOf(line, { rootDir: root, platform: "linux" })).toBe("text");
   });
 
-  it("keeps the Linux verdicts for another case", () => {
+  itOnUnix("the relay guard reads only POSIX paths")("keeps the Linux verdicts for another case", () => {
     for (const spelling of [root + "/Relay/grants.json", root + "/Hook-Ingress/x", root + "/DB/AUTH.DB"]) {
       for (const [toolName, params] of Object.values(callsOn(spelling))) {
         expect(verdict(toolName, params, "linux"), toolName + " " + spelling).toBe(kPlain);
@@ -207,7 +215,7 @@ describe("relay guard ignores letter case on macOS", () => {
     }
   });
 
-  it("lets ordinary files with capitals through", () => {
+  itOnUnix("the relay guard reads only POSIX paths")("lets ordinary files with capitals through", () => {
     for (const file of ["README.md", "Documents/Report.txt", "Relay-notes/Report.txt"]) {
       for (const [label, [toolName, params]] of Object.entries(callsOn(root + "/.openclaw/workspace/" + file))) {
         expect(verdict(toolName, params), label + " " + file).toBe(kPlain);

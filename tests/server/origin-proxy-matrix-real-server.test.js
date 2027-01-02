@@ -14,7 +14,8 @@ const path = require("path");
 // case sends a cookie-authenticated POST /api/watchdog/events, which answers
 // 405 when the origin check lets it through and 403 origin_mismatch when it
 // refuses. nginx and Caddy cases skip with a notice when the binary is not
-// installed (ALPHACLAW_TEST_NGINX / ALPHACLAW_TEST_CADDY point at one).
+// installed (ALPHACLAW_TEST_NGINX / ALPHACLAW_TEST_CADDY point at one). Caddy
+// must be 2.6.3 or newer; CI installs a pinned one on Linux.
 
 const kRepoRoot = path.resolve(__dirname, "..", "..");
 const kServerPath = path.join(kRepoRoot, "lib", "server.js");
@@ -110,7 +111,8 @@ const send = ({ port, tls, host, origin }) =>
         res.on("data", (chunk) => {
           text += chunk;
         });
-        res.on("end", () => resolve({ status: res.statusCode, text, server: res.headers.server || "" }));
+        // nginx names itself in Server; Caddy does so in Via since 2.11, before that in Server.
+        res.on("end", () => resolve({ status: res.statusCode, text, proxy: [res.headers.server, res.headers.via].filter(Boolean).join(" ") }));
       },
     );
     req.on("error", reject);
@@ -121,7 +123,7 @@ const send = ({ port, tls, host, origin }) =>
 const expectOrigins = async ({ target, host, own, refused, via }) => {
   const accepted = await send({ ...target, host, origin: own });
   expect(accepted.status, `${own} must pass`).toBe(405);
-  if (via) expect(accepted.server, "the request went through the proxy").toMatch(via);
+  if (via) expect(accepted.proxy, "the request went through the proxy").toMatch(via);
   for (const origin of refused) {
     const res = await send({ ...target, host, origin });
     expect(res.status, `${origin} must be refused`).toBe(403);

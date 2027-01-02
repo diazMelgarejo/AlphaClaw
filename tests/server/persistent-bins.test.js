@@ -10,6 +10,7 @@ const {
   relinkPersistentBins,
   formatPersistentBinsLog,
 } = require("../../lib/cli/persistent-bins");
+const { itOnUnix } = require("../helpers/platforms");
 
 describe("lib/cli/persistent-bins", () => {
   let root;
@@ -48,7 +49,7 @@ describe("lib/cli/persistent-bins", () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it("links a new tool from each source dir", () => {
+  itOnUnix("Windows has no execute bit")("links a new tool from each source dir", () => {
     tool(stateBin, "yt-dlp");
     tool(localBin, "uv");
 
@@ -58,7 +59,7 @@ describe("lib/cli/persistent-bins", () => {
     expect(fs.realpathSync(path.join(linkDir, "uv"))).toBe(fs.realpathSync(path.join(localBin, "uv")));
   });
 
-  it("is idempotent: a second run keeps the links it made", () => {
+  itOnUnix("Windows has no execute bit")("is idempotent: a second run keeps the links it made", () => {
     tool(stateBin, "yt-dlp");
     relink();
 
@@ -66,7 +67,7 @@ describe("lib/cli/persistent-bins", () => {
     expect(linkTarget("yt-dlp")).toBe(path.join(stateBin, "yt-dlp"));
   });
 
-  it("repairs a dangling link and a link into another source dir", () => {
+  itOnUnix("Windows has no execute bit")("repairs a dangling link and a link into another source dir", () => {
     tool(stateBin, "yt-dlp");
     tool(stateBin, "ffmpeg-static");
     tool(localBin, "ffmpeg-static");
@@ -78,7 +79,7 @@ describe("lib/cli/persistent-bins", () => {
     expect(linkTarget("ffmpeg-static")).toBe(path.join(stateBin, "ffmpeg-static"));
   });
 
-  it("never replaces a regular file or a symlink it did not make", () => {
+  itOnUnix("Windows has no execute bit")("never replaces a regular file or a symlink it did not make", () => {
     tool(stateBin, "rg");
     tool(stateBin, "jq");
     fs.writeFileSync(path.join(linkDir, "rg"), "image copy\n", { mode: 0o755 });
@@ -97,7 +98,7 @@ describe("lib/cli/persistent-bins", () => {
     expect(linkTarget("jq")).toBe(elsewhere);
   });
 
-  it("skips a name another PATH dir already provides, unless the owner allows it", () => {
+  itOnUnix("Windows has no execute bit")("skips a name another PATH dir already provides, unless the owner allows it", () => {
     tool(stateBin, "ffmpeg");
     const imageCopy = tool(systemBin, "ffmpeg");
 
@@ -112,7 +113,7 @@ describe("lib/cli/persistent-bins", () => {
     expect(linkTarget("ffmpeg")).toBe(path.join(stateBin, "ffmpeg"));
   });
 
-  it("never deletes its own link once the name shadows another copy, and says that copy still runs", () => {
+  itOnUnix("Windows has no execute bit")("never deletes its own link once the name shadows another copy, and says that copy still runs", () => {
     tool(stateBin, "ffmpeg");
     const imageCopy = tool(systemBin, "ffmpeg");
     relink({ allowShadow: ["ffmpeg"] });
@@ -129,7 +130,7 @@ describe("lib/cli/persistent-bins", () => {
     );
   });
 
-  it("does not count a PATH entry that resolves to the same copy as a shadow", () => {
+  itOnUnix("Windows has no execute bit")("does not count a PATH entry that resolves to the same copy as a shadow", () => {
     tool(stateBin, "yt-dlp");
     relink();
     const aliasDir = path.join(root, "alias-bin");
@@ -140,14 +141,14 @@ describe("lib/cli/persistent-bins", () => {
     expect(linkTarget("yt-dlp")).toBe(path.join(stateBin, "yt-dlp"));
   });
 
-  it("does not count a non-executable on PATH, the link dir or a source dir on PATH as a shadow", () => {
+  itOnUnix("Windows has no execute bit")("does not count a non-executable on PATH, the link dir or a source dir on PATH as a shadow", () => {
     tool(stateBin, "yt-dlp");
     tool(systemBin, "yt-dlp", 0o644);
 
     expect(relink({ pathDirs: [linkDir, stateBin, localBin, systemBin, ""] }).linked).toEqual(["yt-dlp"]);
   });
 
-  it("skips reserved names and ignores unsafe names, directories, non-executables and subdirectories", () => {
+  itOnUnix("Windows has no execute bit")("skips reserved names and ignores unsafe names, directories, non-executables and subdirectories", () => {
     tool(stateBin, "git");
     tool(stateBin, "bash");
     tool(stateBin, "-rf");
@@ -172,7 +173,7 @@ describe("lib/cli/persistent-bins", () => {
     expect(kNeverLinkNames).toEqual(expect.arrayContaining(["git", "node", "openclaw", "sh", "sudo", "python3"]));
   });
 
-  it("lets the first source dir win a name clash, silently", () => {
+  itOnUnix("Windows has no execute bit")("lets the first source dir win a name clash, silently", () => {
     tool(stateBin, "uv");
     tool(localBin, "uv");
 
@@ -180,7 +181,7 @@ describe("lib/cli/persistent-bins", () => {
     expect(linkTarget("uv")).toBe(path.join(stateBin, "uv"));
   });
 
-  it("records link_failed with the errno when the link cannot be made", () => {
+  itOnUnix("Windows has no execute bit")("records link_failed with the errno when the link cannot be made", () => {
     tool(stateBin, "yt-dlp");
 
     expect(relink({ linkDir: path.join(root, "missing") })).toEqual({
@@ -214,10 +215,10 @@ describe("lib/cli/persistent-bins", () => {
     expect(formatPersistentBinsLog({ result, sourceDirs: ["/data/.openclaw/bin", "/data/.local/bin"], linkDir: "/usr/local/bin" })).toEqual([
       "[alphaclaw] persistent tools: linked=1 kept=1 skipped=6 (/data/.openclaw/bin, /data/.local/bin)",
       "[alphaclaw] persistent tools: skipped ffmpeg (shadows=/usr/bin/ffmpeg): the image already provides it; add \"ffmpeg\" to tools.allowShadow in alphaclaw.json to use the persistent copy instead, or call it by its full path",
-      "[alphaclaw] persistent tools: skipped yt (shadows=/usr/bin/yt): /usr/local/bin/yt still links to the persistent copy, so that copy runs; remove the link to use the image's copy, or add \"yt\" to tools.allowShadow in alphaclaw.json to keep it",
+      "[alphaclaw] persistent tools: skipped yt (shadows=/usr/bin/yt): " + path.join("/usr/local/bin", "yt") + " still links to the persistent copy, so that copy runs; remove the link to use the image's copy, or add \"yt\" to tools.allowShadow in alphaclaw.json to keep it",
       "[alphaclaw] persistent tools: skipped git (reserved): AlphaClaw never links this name; call the tool by its full path",
-      "[alphaclaw] persistent tools: skipped rg (regular_file): /usr/local/bin/rg is a file AlphaClaw did not create; remove it to use the persistent copy",
-      "[alphaclaw] persistent tools: skipped jq (foreign_symlink): /usr/local/bin/jq links somewhere else; remove it to use the persistent copy",
+      "[alphaclaw] persistent tools: skipped rg (regular_file): " + path.join("/usr/local/bin", "rg") + " is a file AlphaClaw did not create; remove it to use the persistent copy",
+      "[alphaclaw] persistent tools: skipped jq (foreign_symlink): " + path.join("/usr/local/bin", "jq") + " links somewhere else; remove it to use the persistent copy",
       "[alphaclaw] persistent tools: skipped fd (link_failed=EACCES): check that /usr/local/bin is writable",
     ]);
   });

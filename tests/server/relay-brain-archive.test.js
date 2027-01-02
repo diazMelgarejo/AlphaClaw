@@ -7,8 +7,21 @@ const { buildEntries } = require("./helpers/relay-archive-entries");
 const { cleanForBrain, findSecretResidue } = require("../../lib/server/relay/brain-archive/privacy");
 const { redactSecretText } = require("../../lib/server/utils/redact");
 const { resolveGbrainBin } = require("../../lib/server/relay/brain-archive/gbrain");
+const { kIsWindows, itOnUnix } = require("../helpers/platforms");
 
 const kFakeGbrain = path.join(__dirname, "..", "fixtures", "fake-gbrain.js");
+// Windows cannot start a shebang script, so there node is started with it.
+const spawnGbrain = (bin, args, options) =>
+  kIsWindows && bin === kFakeGbrain
+    ? require("child_process").spawn(process.execPath, [bin, ...args], options)
+    : require("child_process").spawn(bin, args, options);
+// Starting node takes longer on Windows, so a short gbrain timeout gets more room there.
+const fakeRunner = ({ timeoutMs, ...options }) =>
+  require("../../lib/server/relay/brain-archive/gbrain").createGbrainRunner({
+    spawnImpl: spawnGbrain,
+    ...options,
+    timeoutMs: kIsWindows && timeoutMs ? 3000 : timeoutMs,
+  });
 const kSecret = "sup3r-s3cret-value-1234";
 const kT0 = Date.parse("2026-11-07T00:00:00Z");
 const quiet = { log: () => {}, warn: () => {} };
@@ -111,7 +124,8 @@ const setup = ({ brainMode = "auto", brainBin = kFakeGbrain, maskText = null, ti
     logger: { log: () => {}, warn: (line) => warnings.push(line) },
     ...(fsModule ? { fsModule } : {}),
     ...(wrapperPath ? { wrapperPath } : {}),
-    ...(timeoutMs ? { runner: require("../../lib/server/relay/brain-archive/gbrain").createGbrainRunner({ bin: brainBin, env: { ...process.env, GBRAIN_FAKE_DIR: fakeDir }, pageDir: root, timeoutMs }) } : {}),
+    // Otherwise the archive makes its own runner, except where Windows needs spawnGbrain.
+    ...(timeoutMs || (kIsWindows && brainBin === kFakeGbrain) ? { runner: fakeRunner({ bin: brainBin, env: { ...process.env, GBRAIN_FAKE_DIR: fakeDir, ...(kIsWindows ? { GBRAIN_FAKE_CHECKOUT: path.join(root, "relay-src") } : {}) }, pageDir: root, timeoutMs }) } : {}),
   });
   ctx.tick = () => ctx.archive._internal.tick();
   // First sight of a conversation starts its 2-minute debounce.
@@ -458,7 +472,7 @@ describe("relay brain archive: writes through the gbrain CLI", () => {
     expect(ctx.puts()).toHaveLength(0);
   });
 
-  it("a wrapper written after AlphaClaw starts is picked up by the next availability check, and the conversation is saved", async () => {
+  itOnUnix("the late wrapper is a symlink to a shebang script")("a wrapper written after AlphaClaw starts is picked up by the next availability check, and the conversation is saved", async () => {
     const wrapperPath = path.join(os.tmpdir(), "late-gbrain-wrapper-" + process.pid);
     fs.rmSync(wrapperPath, { force: true });
     ctx = setup({ brainBin: "", wrapperPath });
@@ -745,8 +759,7 @@ describe("relay brain archive: pure parts", () => {
   it("a gbrain run that times out ends even when a process it started still holds the pipes", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "relay-archive-runner-"));
     fs.writeFileSync(path.join(dir, "script.json"), JSON.stringify({ put: [{ hangGrandchild: true }] }));
-    const { createGbrainRunner } = require("../../lib/server/relay/brain-archive/gbrain");
-    const runner = createGbrainRunner({ bin: kFakeGbrain, env: { ...process.env, GBRAIN_FAKE_DIR: dir }, pageDir: dir, timeoutMs: 300 });
+    const runner = fakeRunner({ bin: kFakeGbrain, env: { ...process.env, GBRAIN_FAKE_DIR: dir }, pageDir: dir, timeoutMs: 300 });
     const result = await runner.putPage({ slug: "relay/a/b/c", markdown: "x", requestId: "r1" });
     expect(result).toMatchObject({ timedOut: true, exitCode: null });
     const grandchild = Number(fs.readFileSync(path.join(dir, "grandchild.pid"), "utf8"));
@@ -769,7 +782,8 @@ describe("relay brain archive: pure parts", () => {
     const runnerPath = require.resolve("../../lib/server/relay/brain-archive/gbrain");
     const source = [
       "const { createGbrainRunner } = require(" + JSON.stringify(runnerPath) + ");",
-      "const runner = createGbrainRunner({ bin: " + JSON.stringify(kFakeGbrain) + ", env: process.env, pageDir: " + JSON.stringify(dir) + " });",
+      "const viaNode = (bin, args, options) => require('child_process').spawn(process.execPath, [bin, ...args], options);",
+      "const runner = createGbrainRunner({ bin: " + JSON.stringify(kFakeGbrain) + ", env: process.env, pageDir: " + JSON.stringify(dir) + (kIsWindows ? ", spawnImpl: viaNode" : "") + " });",
       'runner.putPage({ slug: "relay/a/b/c", markdown: "One line of a long page.\\n".repeat(40000), requestId: "r1" });',
       "process.exit(0);",
     ].join("\n");
@@ -794,7 +808,7 @@ describe("relay brain archive: pure parts", () => {
         spawnImpl: (bin, args, options) => {
           const { mode, nlink, size } = fs.fstatSync(options.stdio[0]);
           seen.push({ fd: options.stdio[0], mode: mode & 0o777, nlink, size, names: fs.readdirSync(dir) });
-          return require("child_process").spawn(bin, args, options);
+          return spawnGbrain(bin, args, options);
         },
       });
       const result = await runner.putPage({ slug: "relay/a/b/c", markdown: "caf\u00e9", requestId: "r1" });
@@ -802,7 +816,8 @@ describe("relay brain archive: pure parts", () => {
     } finally {
       process.umask(umask);
     }
-    expect(seen).toMatchObject([{ mode: 0o600, nlink: 0, size: 5, names: [] }]);
+    // Windows reports no private mode and no link count for a deleted file.
+    expect(seen).toMatchObject([{ ...(kIsWindows ? {} : { mode: 0o600, nlink: 0 }), size: 5, names: [] }]);
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
@@ -847,8 +862,7 @@ describe("relay brain archive: pure parts", () => {
 
   it("gbrain runs with an allowlisted environment: no provider keys or AlphaClaw secrets", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "relay-archive-env-"));
-    const { createGbrainRunner } = require("../../lib/server/relay/brain-archive/gbrain");
-    const runner = createGbrainRunner({
+    const runner = fakeRunner({
       bin: kFakeGbrain,
       env: { PATH: process.env.PATH, HOME: dir, GBRAIN_FAKE_DIR: dir, GBRAIN_HOME: dir, LC_ALL: "C", OPENAI_API_KEY: "sk-test", SETUP_PASSWORD: "pw", TELEGRAM_BOT_TOKEN: "t" },
     });

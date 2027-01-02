@@ -443,7 +443,7 @@ describe("openclaw.json", () => {
     expect(mask.unreadableStores()).toEqual([]);
     fs.writeFileSync(path.join(openclawDir, "parts", "agents.json"), "{ cut off");
     clock += 2000;
-    expect(mask.unreadableStores()).toMatchObject([{ store: path.join("parts", "agents.json"), reason: "unreadable" }]);
+    expect(mask.unreadableStores()).toMatchObject([{ store: "parts/agents.json", reason: "unreadable" }]);
     expect(mask("ElsewhereKey46VmTq")).toBe("***");
   });
 });
@@ -490,7 +490,7 @@ describe("a store that cannot be read is reported, and what it held stays masked
       tries = 0;
       for (let i = 0; i < 50; i += 1) expect(mask("say " + kValues["stored secret"])).toBe("say ***");
       expect(tries).toBe(1);
-      expect(mask.unreadableStores()).toEqual([{ store: path.join("state", "openclaw.sqlite"), reason: "busy", since: new Date(clock).toISOString(), lasting: false }]);
+      expect(mask.unreadableStores()).toEqual([{ store: "state/openclaw.sqlite", reason: "busy", since: new Date(clock).toISOString(), lasting: false }]);
     } finally {
       release();
     }
@@ -582,7 +582,7 @@ describe("a store that cannot be read is reported, and what it held stays masked
     fs.truncateSync(fileOf(), 0);
     clock += 2000;
     expect(mask(kValues[held])).toBe("***");
-    expect(mask.unreadableStores()).toMatchObject([{ store: path.relative(openclawDir, fileOf()), reason: "unreadable" }]);
+    expect(mask.unreadableStores()).toMatchObject([{ store: path.relative(openclawDir, fileOf()).replaceAll(path.sep, "/"), reason: "unreadable" }]);
     fs.rmSync(fileOf());
     clock += 2000;
     expect(mask.unreadableStores()).toEqual([]);
@@ -1151,7 +1151,7 @@ describe("the owner is told about a store that stays unreadable", () => {
   let sent;
   let answer;
   let alerts;
-  const kHelperStore = path.join("agents", "helper", "agent", "openclaw-agent.sqlite");
+  const kHelperStore = "agents/helper/agent/openclaw-agent.sqlite";
   const start = () => {
     alerts = createSecretStoreAlerts({
       getStore: () => store,
@@ -1224,7 +1224,7 @@ describe("the owner is told about a store that stays unreadable", () => {
     await pass(12);
     expect(sent).toHaveLength(1);
     expect(sent[0].text).toContain("OpenClaw's settings (`openclaw.json`): Check its owner and permissions. If it was edited by hand, make it plain JSON again, without comments.");
-    expect(sent[0].text).toContain("agent `helper` (`" + path.join("agents", "helper", "agent", "models.json") + "`): Check its owner and permissions. If it is damaged, move it away; OpenClaw writes it again.");
+    expect(sent[0].text).toContain("agent `helper` (`agents/helper/agent/models.json`): Check its owner and permissions. If it is damaged, move it away; OpenClaw writes it again.");
   });
 
   it("not for a store that recovers sooner", async () => {
@@ -1246,7 +1246,7 @@ describe("the owner is told about a store that stays unreadable", () => {
     write(files.state, (db) => db.exec("DROP TABLE mcp_oauth_stores"));
     await pass(12);
     expect(sent).toHaveLength(2);
-    expect(sent[1].text).toContain("OpenClaw's main database (`" + path.join("state", "openclaw.sqlite") + "`): Its layout is not one this AlphaClaw version knows. Run `openclaw doctor --fix`.");
+    expect(sent[1].text).toContain("OpenClaw's main database (`state/openclaw.sqlite`): Its layout is not one this AlphaClaw version knows. Run `openclaw doctor --fix`.");
     expect(sent[1].text).not.toContain("helper");
   });
 

@@ -14,6 +14,7 @@ const { applyGoogleWorkspaceEntry, resolveDesiredGoogleWorkspaceEntry, kGoogleWo
 const { kDeploymentOnlyEnvKeys } = require("../../lib/server/deployment-only-env");
 const { classifyAnchor } = require("../../lib/plugin/relay-guard/confirm");
 const { decideRelayToolCall, kOwnerThreadGoogleWorkspaceTools } = require("../../lib/plugin/relay-guard/policy");
+const { expectMode, kIsWindows } = require("../helpers/platforms");
 
 const kOwner = "owner@example.com";
 const kSecond = "second@example.com";
@@ -25,11 +26,14 @@ const kGroupKey = "agent:main:telegram:group:-1001";
 
 const tempDir = (prefix) => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 
+// Windows has no unix socket files; Node listens on a named pipe there.
+const socketPathIn = (dir) => (kIsWindows ? `\\\\.\\pipe\\${path.basename(dir)}` : path.join(dir, "google.sock"));
+
 // A fake GBrain broker on a temp unix socket. handler(request) returns the
 // reply object, "close" (drop the connection unanswered) or a promise.
 const startBroker = async (handler) => {
   const dir = tempDir("gw-broker-");
-  const socketPath = path.join(dir, "google.sock");
+  const socketPath = socketPathIn(dir);
   const requests = [];
   const conns = new Set();
   const server = net.createServer((conn) => {
@@ -50,7 +54,10 @@ const startBroker = async (handler) => {
       }
     });
   });
-  await new Promise((resolve) => server.listen(socketPath, resolve));
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(socketPath, resolve);
+  });
   return {
     socketPath,
     requests,
@@ -139,10 +146,10 @@ describe("google-workspace plugin (GST-3848)", () => {
     });
 
     it("uses GBrain's socket path unless the config names an absolute one", () => {
-      expect(resolveSocketPath({ env: { GBRAIN_HOME: "/data" }, homedir: "/root" })).toBe("/data/.gbrain/run/google.sock");
-      expect(resolveSocketPath({ env: {}, homedir: "/root" })).toBe("/root/.gbrain/run/google.sock");
+      expect(resolveSocketPath({ env: { GBRAIN_HOME: "/data" }, homedir: "/root" })).toBe(path.join("/data", ".gbrain", "run", "google.sock"));
+      expect(resolveSocketPath({ env: {}, homedir: "/root" })).toBe(path.join("/root", ".gbrain", "run", "google.sock"));
       expect(resolveSocketPath({ socketPath: "/srv/g.sock", env: { GBRAIN_HOME: "/data" } })).toBe("/srv/g.sock");
-      expect(resolveSocketPath({ socketPath: "rel.sock", env: {}, homedir: "/root" })).toBe("/root/.gbrain/run/google.sock");
+      expect(resolveSocketPath({ socketPath: "rel.sock", env: {}, homedir: "/root" })).toBe(path.join("/root", ".gbrain", "run", "google.sock"));
     });
 
     it("never reads GBRAIN_HOME from the gateway env", () => {
@@ -414,7 +421,7 @@ describe("google-workspace plugin (GST-3848)", () => {
       const lost = await first.invoke({ toolName: "gw_gmail_create_draft", params });
       expect(lost.details.code).toBe("gw_outcome_unknown");
       const file = path.join(rootDir, "google-workspace", "held.json");
-      expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+      expectMode(file, 0o600);
       const saved = fs.readFileSync(file, "utf8");
       expect(saved).not.toContain(kMarker);
       expect(saved).not.toContain(kOwner);
@@ -428,7 +435,7 @@ describe("google-workspace plugin (GST-3848)", () => {
     it("decodes a reply whose characters are split across reads", async () => {
       const text = "h\u00e9llo \ud83d\ude00 w\u00f6rld";
       const dir = tempDir("gw-split-");
-      const socketPath = path.join(dir, "google.sock");
+      const socketPath = socketPathIn(dir);
       const server = net.createServer((conn) => {
         conn.once("data", (chunk) => {
           const request = JSON.parse(chunk.toString("utf8").split("\n")[0]);
@@ -763,7 +770,7 @@ describe("google-workspace plugin (GST-3848)", () => {
       // read, took about 3.9 s here; the byte buffer takes about 0.2 s.
       const text = "x".repeat(24 * 1024 * 1024) + " \u00e9";
       const dir = tempDir("gw-large-");
-      const socketPath = path.join(dir, "google.sock");
+      const socketPath = socketPathIn(dir);
       const server = net.createServer((conn) => {
         conn.once("data", () => {
           const bytes = Buffer.from(JSON.stringify(okReply({ content: [{ type: "text", text }] })) + "\n", "utf8");
@@ -896,8 +903,8 @@ describe("google-workspace plugin (GST-3848)", () => {
       fs.writeFileSync(path.join(dir, "notes.txt"), "x");
       expect(audit.prune()).toBe(1);
       expect(fs.readdirSync(dir).sort()).toEqual(["audit-2026-10-27.jsonl", "audit-2026-11-25.jsonl", "notes.txt"]);
-      expect(fs.statSync(dir).mode & 0o777).toBe(0o700);
-      expect(fs.statSync(path.join(dir, "audit-2026-11-25.jsonl")).mode & 0o777).toBe(0o600);
+      expectMode(dir, 0o700);
+      expectMode(path.join(dir, "audit-2026-11-25.jsonl"), 0o600);
       clock = Date.parse("2026-12-30T00:00:00Z");
       expect(audit.prune()).toBe(2);
     });
@@ -914,14 +921,14 @@ describe("google-workspace plugin (GST-3848)", () => {
         config: { _alphaclawManaged: "google-workspace", rootDir: "/data", accounts: [kOwner, kSecond], toolSurface: "core", socketPath: path.join(os.homedir(), ".gbrain", "run", "google.sock") },
       });
       expect(resolveDesiredGoogleWorkspaceEntry({ env: env(kOwner, { ALPHACLAW_GOOGLE_WORKSPACE_TOOLS: "ALL", ALPHACLAW_GOOGLE_WORKSPACE_SOCKET: "/data/.gbrain/run/google.sock" }), rootDir: "/data" }).config).toMatchObject({ toolSurface: "all", socketPath: "/data/.gbrain/run/google.sock" });
-      expect(resolveDesiredGoogleWorkspaceEntry({ env: env(kOwner, { ALPHACLAW_GOOGLE_WORKSPACE_SOCKET: "relative.sock" }), rootDir: "/data", deploymentEnv: {}, homedir: "/root" }).config.socketPath).toBe("/root/.gbrain/run/google.sock");
+      expect(resolveDesiredGoogleWorkspaceEntry({ env: env(kOwner, { ALPHACLAW_GOOGLE_WORKSPACE_SOCKET: "relative.sock" }), rootDir: "/data", deploymentEnv: {}, homedir: "/root" }).config.socketPath).toBe(path.join("/root", ".gbrain", "run", "google.sock"));
     });
 
     it("finds GBrain's socket from the deployment env only, never the .env's GBRAIN_HOME", () => {
       const resolve = (deploymentEnv) => resolveDesiredGoogleWorkspaceEntry({ env: env(kOwner, { GBRAIN_HOME: "/tmp/agent" }), rootDir: "/data", deploymentEnv, homedir: "/root" }).config.socketPath;
-      expect(resolve({ GBRAIN_HOME: "/data" })).toBe("/data/.gbrain/run/google.sock");
-      expect(resolve({})).toBe("/root/.gbrain/run/google.sock");
-      expect(resolve(null)).toBe("/root/.gbrain/run/google.sock");
+      expect(resolve({ GBRAIN_HOME: "/data" })).toBe(path.join("/data", ".gbrain", "run", "google.sock"));
+      expect(resolve({})).toBe(path.join("/root", ".gbrain", "run", "google.sock"));
+      expect(resolve(null)).toBe(path.join("/root", ".gbrain", "run", "google.sock"));
     });
 
     it("adds and removes only its own entry, load path and allow", () => {

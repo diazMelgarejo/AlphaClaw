@@ -7,6 +7,7 @@ const {
   createFeatureGates,
   kFeatureMinVersions,
 } = require("../../lib/server/openclaw-feature-gates");
+const { expectMode } = require("../helpers/platforms");
 
 const kSilentLogger = { log() {}, warn() {}, error() {} };
 
@@ -49,8 +50,7 @@ describe("server/operators-store", () => {
   it("stores the PII file with 0600 permissions", () => {
     const store = makeStore();
     store.setOperators([{ id: "a", name: "A", email: "a@example.com" }]);
-    const mode = fs.statSync(store.storePath).mode & 0o777;
-    expect(mode).toBe(0o600);
+    expectMode(store.storePath, 0o600);
   });
 
   it("normalizes notification prefs and drops unsupported channels", () => {

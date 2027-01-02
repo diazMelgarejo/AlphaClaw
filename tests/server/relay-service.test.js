@@ -6,6 +6,7 @@ const { normalizeBuiltinSidecarEntry, parseSidecarRegistry } = require("../../li
 const { readRelayConfig } = require("../../lib/server/relay/config");
 const { relayPaths } = require("../../lib/server/relay/constants");
 const { RelayError } = require("../../lib/server/relay/errors");
+const { expectMode } = require("../helpers/platforms");
 
 const quiet = { log: () => {}, warn: () => {} };
 
@@ -70,7 +71,7 @@ describe("relay service", () => {
     expect(status).toMatchObject({ enabled: true, phase: "ready", error: null, agentName: "wintermute" });
     expect(status.bridge).toMatchObject({ running: true, maxConcurrent: 2, hourlyCap: 30 });
     expect(JSON.stringify(status)).not.toMatch(/rk_live|at_live/);
-    expect(fs.statSync(path.join(ctx.root, "relay", "internal.secret")).mode & 0o777).toBe(0o600);
+    expectMode(path.join(ctx.root, "relay", "internal.secret"), 0o600);
   });
 
   it("tells the owner once when a secret store stays unreadable, and once when it can be read again", async () => {
@@ -168,11 +169,11 @@ describe("relay engine sidecar entry", () => {
       startAfter: "manual",
       restart: "always",
       inheritEnv: false,
-      command: ["/data/relay/bin/relaycast-engine-12.8.0-linux-x64", "--db", "/data/relay/relaycast.db", "--port", "18787"],
+      command: [path.normalize("/data/relay/bin/relaycast-engine-12.8.0-linux-x64"), "--db", path.normalize("/data/relay/relaycast.db"), "--port", "18787"],
     });
     expect(entry.env).toEqual({
-      HOME: "/data/relay",
-      RELAYCAST_INTERNAL_SECRET_FILE: "/data/relay/internal.secret",
+      HOME: path.normalize("/data/relay"),
+      RELAYCAST_INTERNAL_SECRET_FILE: path.normalize("/data/relay/internal.secret"),
       RELAYCAST_PUBLIC_WORKSPACE_CREATE: "false",
       RELAYCAST_MESSAGE_TTL_DAYS: "90",
     });
@@ -370,7 +371,7 @@ describe("relay service: brain archive (ALPH-68 PR3)", () => {
     try {
       await service._internal.run();
       for (const file of dbFiles) {
-        expect(fs.statSync(file).mode & 0o777, file).toBe(0o600);
+        expectMode(file, 0o600);
       }
     } finally {
       service.stop();

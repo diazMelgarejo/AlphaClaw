@@ -4,6 +4,7 @@ const path = require("path");
 const { execFileSync } = require("child_process");
 const { withOpenclawStartupEnv } = require("../../lib/server/openclaw-runtime-env");
 const { createCommands } = require("../../lib/server/commands");
+const { kIsWindows } = require("../helpers/platforms");
 
 describe("configured OpenClaw runtime paths", () => {
   let root;
@@ -55,6 +56,8 @@ describe("configured OpenClaw runtime paths", () => {
     fs.symlinkSync(real, alias);
     const input = { OPENCLAW_STATE_DIR: alias, OPENCLAW_CONFIG_PATH: path.join(alias, "openclaw.json"), XDG_CONFIG_HOME: alias };
     fs.writeFileSync(path.join(root, "openclaw"), `#!${process.execPath}\nconsole.log(JSON.stringify(Object.fromEntries(${JSON.stringify(Object.keys(input))}.map(key => [key, process.env[key]]))))`, { mode: 0o700 });
+    // cmd.exe cannot run a shebang script, so give it a .cmd that does.
+    if (kIsWindows) fs.writeFileSync(path.join(root, "openclaw.cmd"), `@"${process.execPath}" "%~dp0openclaw" %*\r\n`);
     const commands = createCommands({ gatewayEnv: () => ({ ...input, PATH: root }) });
     const result = await commands.clawCmd("cron list --json", { quiet: true });
     expect(result.ok, result.stderr).toBe(true);
@@ -87,7 +90,8 @@ describe("configured OpenClaw runtime paths", () => {
     const output = execFileSync(process.execPath, ["-e", `
       const env = require(${JSON.stringify(require.resolve("../../lib/server/gateway"))}).gatewayEnv();
       console.log(JSON.stringify(Object.fromEntries(["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH", "XDG_CONFIG_HOME"].map(key => [key, env[key]]))));
-    `], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: root, ALPHACLAW_ROOT_DIR: root } });
-    expect(JSON.parse(output)).toEqual({ OPENCLAW_STATE_DIR: alias, OPENCLAW_CONFIG_PATH: path.join(fs.realpathSync(real), "openclaw.json"), XDG_CONFIG_HOME: alias });
+    `], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: root, USERPROFILE: root, ALPHACLAW_ROOT_DIR: root } });
+    // The gateway module may log before the script prints its one line of JSON.
+    expect(JSON.parse(output.trim().split("\n").at(-1))).toEqual({ OPENCLAW_STATE_DIR: alias, OPENCLAW_CONFIG_PATH: path.join(fs.realpathSync(real), "openclaw.json"), XDG_CONFIG_HOME: alias });
   });
 });

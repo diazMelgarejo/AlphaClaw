@@ -17,6 +17,7 @@ const {
   runBootMigration,
 } = require("../../lib/server/openclaw-boot-migration");
 const { createDoctorOutputFacts, summarizeDoctorResult } = require("../../lib/server/doctor-outcome");
+const { itOnUnix, expectMode, kIsWindows } = require("../helpers/platforms");
 
 const kNow = 1_788_681_600_000;
 const silentLogger = () => ({ log: vi.fn(), warn: vi.fn() });
@@ -106,7 +107,7 @@ describe("server/openclaw-boot-migration", () => {
     const logger = silentLogger();
     await runBootMigration({ ...box, installedVersion: "2026.11.2", runDoctorFix, onDoctorStart, nowFn: () => kNow, logger });
     expect(fs.readFileSync(copyPath, "utf8")).toBe('{"meta":{"lastTouchedVersion":"2026.10.9"}}\n');
-    expect(fs.statSync(copyPath).mode & 0o777).toBe(0o600);
+    expectMode(copyPath, 0o600);
     expect(onDoctorStart).toHaveBeenCalledWith({ fromVersion: "2026.10.9", toVersion: "2026.11.2", preUpgradeConfigPath: copyPath });
     expect(readMigrationRecord({ managedDir: box.managedDir }).preUpgradeConfig).toEqual({
       path: copyPath,
@@ -188,7 +189,7 @@ describe("server/openclaw-boot-migration", () => {
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("[alphaclaw] could not keep a copy of openclaw.json before the upgrade to OpenClaw 2026.11.2"));
   });
 
-  it("ensureVerifiedPreUpgradeConfig reuses keepPreUpgradeConfig and fails closed on copy, receipt-write, or corrupt-record errors", () => {
+  itOnUnix("the pre-upgrade copy is verified by its Unix mode")("ensureVerifiedPreUpgradeConfig reuses keepPreUpgradeConfig and fails closed on copy, receipt-write, or corrupt-record errors", () => {
     expect(typeof keepPreUpgradeConfig).toBe("function");
 
     // Corrupt openclaw-boot-migration.json fails closed instead of looking like a first install.
@@ -241,7 +242,7 @@ describe("server/openclaw-boot-migration", () => {
     });
   });
 
-  it("refreshes openclaw.json.pre-<pin> on a second upgrade after rollback and config edits while still reusing retries of the same upgrade", async () => {
+  itOnUnix("the pre-upgrade copy is verified by its Unix mode")("refreshes openclaw.json.pre-<pin> on a second upgrade after rollback and config edits while still reusing retries of the same upgrade", async () => {
     const box = newBox();
     const configPath = path.join(box.openclawDir, "openclaw.json");
     const copyPath = path.join(box.managedDir, "openclaw.json.pre-2026.11.2");
@@ -327,7 +328,7 @@ describe("server/openclaw-boot-migration", () => {
     expect(fs.readFileSync(copyPath, "utf8")).toBe(editedConfig);
   });
 
-  it("resolves legacy openclaw-channel-state.json completion before classifying a boot as a first install and fails closed if corrupt", async () => {
+  itOnUnix("the pre-upgrade copy is verified by its Unix mode")("resolves legacy openclaw-channel-state.json completion before classifying a boot as a first install and fails closed if corrupt", async () => {
     const { retireReleaseChannelAtBoot } = require("../../lib/server/openclaw-channel-retirement");
     const box = newBox();
     const configPath = path.join(box.openclawDir, "openclaw.json");
@@ -373,7 +374,7 @@ describe("server/openclaw-boot-migration", () => {
     ).toMatchObject({ ok: false, status: "failed", reason: "migration_record_unreadable" });
   });
 
-  it("does not misclassify a JSON5 config whose comment mentions the target version as already stamped", () => {
+  itOnUnix("the pre-upgrade copy is verified by its Unix mode")("does not misclassify a JSON5 config whose comment mentions the target version as already stamped", () => {
     const box = newBox();
     const configPath = path.join(box.openclawDir, "openclaw.json");
     const copyPath = path.join(box.managedDir, "openclaw.json.pre-2026.11.4");
@@ -438,7 +439,7 @@ describe("server/openclaw-boot-migration", () => {
     ).toMatchObject({ ok: false, status: "failed", reason: "snapshot_unverified" });
   });
 
-  it("rejects symlinked or world-readable pre-upgrade copies and rewrites them as private regular 0600 files", () => {
+  itOnUnix("the pre-upgrade copy is verified by its Unix mode")("rejects symlinked or world-readable pre-upgrade copies and rewrites them as private regular 0600 files", () => {
     const box = newBox();
     const configPath = path.join(box.openclawDir, "openclaw.json");
     const copyPath = path.join(box.managedDir, "openclaw.json.pre-2026.11.4");
@@ -799,6 +800,8 @@ describe("server/openclaw-boot-migration", () => {
       ["an agent's legacy auth-profiles.json", "agents/main/agent/auth-profiles.json"],
       ["an interrupted auth-profiles import", "agents/ops/agent/auth-profiles.json.doctor-importing"],
     ])("runs doctor --fix for %s and records it", async (_label, relativePath) => {
+      // Found files are reported with the platform's separator.
+      const shown = path.normalize(relativePath);
       const box = completedBox();
       writeFile(box, relativePath);
       const runDoctorFix = vi.fn(async () => ({ ok: true }));
@@ -814,12 +817,12 @@ describe("server/openclaw-boot-migration", () => {
       expect(runDoctorFix).toHaveBeenCalledWith(expect.objectContaining({ source: "boot" }));
       expect(onDoctorStart).toHaveBeenCalledWith({ fromVersion: kPin, toVersion: kPin });
       expect(logger.log).toHaveBeenCalledWith(
-        `[alphaclaw] OpenClaw ${kPin}: legacy state awaits import (${relativePath}); running doctor --fix before the gateway starts`,
+        `[alphaclaw] OpenClaw ${kPin}: legacy state awaits import (${shown}); running doctor --fix before the gateway starts`,
       );
       const record = readMigrationRecord({ managedDir: box.managedDir });
       expect(record.completedForVersion).toBe(kPin);
       expect(record.legacyState).toEqual({
-        files: [expect.objectContaining({ path: relativePath })],
+        files: [expect.objectContaining({ path: shown })],
         status: "ok",
         reason: null,
         at: kNow,
@@ -880,7 +883,7 @@ describe("server/openclaw-boot-migration", () => {
 
       expect(result).toMatchObject({ status: "failed", ran: true, trigger: "legacy_state" });
       expect(notify).toHaveBeenCalledTimes(1);
-      expect(notify.mock.calls[0][0]).toContain("could not import legacy state (agents/main/agent/auth-profiles.json)");
+      expect(notify.mock.calls[0][0]).toContain(`could not import legacy state (${path.join("agents", "main", "agent", "auth-profiles.json")})`);
       expect(notify.mock.calls[0][1]).toEqual({ eventType: "health", id: `boot-migration-legacy-state-${kPin}` });
       const record = readMigrationRecord({ managedDir: box.managedDir });
       expect(record.completedForVersion).toBe(kPin);
@@ -921,7 +924,8 @@ describe("server/openclaw-boot-migration", () => {
 
     it.each([
       ["a config edit", (box) => fs.writeFileSync(path.join(box.openclawDir, "openclaw.json"), '{"edited":true}\n'), {}],
-      ["a permission change", (box) => fs.chmodSync(box.openclawDir, 0o1777), {}],
+      // Windows has no file permissions to change.
+      ...(kIsWindows ? [] : [["a permission change", (box) => fs.chmodSync(box.openclawDir, 0o1777), {}]]),
       ["a new AlphaClaw version", () => {}, { alphaclawVersion: "0.10.7" }],
       ["a new OpenClaw version", () => {}, { installedVersion: "2026.10.5" }],
       ["24 hours passing", () => {}, { nowFn: () => kNow + kRememberedFailureRetryMs }],

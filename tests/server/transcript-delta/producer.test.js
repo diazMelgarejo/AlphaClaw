@@ -16,6 +16,7 @@ const {
   buildColdArchivePayload,
   writeResetArchiveZst,
 } = require("./fixture-builder");
+const { kIsWindows } = require("../../helpers/platforms");
 
 const binPath = path.resolve(__dirname, "../../../bin/alphaclaw.js");
 
@@ -191,8 +192,11 @@ describe("alphaclaw transcript-delta producer (OpenClaw 2026.12.4 v43)", () => {
     fs.writeFileSync(looseKeyPath, "a".repeat(32), { mode: 0o644 });
     fs.chmodSync(looseKeyPath, 0o644);
     const looseKey = await collectRun({ openclawStateDir: stateDir, echoHmacKeyFile: looseKeyPath });
-    expect(looseKey.res.ok).toBe(false);
-    expect(looseKey.frames[0].code).toBe("trace_echo_key_mismatch");
+    // The producer does not check file modes on Windows.
+    if (!kIsWindows) {
+      expect(looseKey.res.ok).toBe(false);
+      expect(looseKey.frames[0].code).toBe("trace_echo_key_mismatch");
+    }
 
     // 3. Mismatched echo_hmac_key_id in cursor -> fail closed.
     const keyPath = writeEchoKeyFile(path.join(root, "keys"));
@@ -216,8 +220,10 @@ describe("alphaclaw transcript-delta producer (OpenClaw 2026.12.4 v43)", () => {
       echoHmacKeyFile: keyPath,
       cursorFile: looseCursorFile,
     });
-    expect(badDir.res.ok).toBe(false);
-    expect(badDir.frames[0].code).toBe("trace_cursor_invalid");
+    if (!kIsWindows) {
+      expect(badDir.res.ok).toBe(false);
+      expect(badDir.frames[0].code).toBe("trace_cursor_invalid");
+    }
 
     // 5. Cursor file inside strict 0700 dir + 0600 file -> succeeds.
     const strictCursorDir = path.join(root, "strict-cursor");
@@ -525,6 +531,8 @@ describe("alphaclaw transcript-delta producer (OpenClaw 2026.12.4 v43)", () => {
       t0,
     );
     const ins = db.prepare("INSERT INTO transcript_events (session_id, seq, event_json, created_at) VALUES (?, ?, ?, ?)");
+    // One transaction: hundreds of separate commits are very slow on Windows.
+    db.exec("BEGIN");
     for (let i = 0; i < 550; i += 1) {
       ins.run(
         "sess-big",
@@ -538,6 +546,7 @@ describe("alphaclaw transcript-delta producer (OpenClaw 2026.12.4 v43)", () => {
         t0 + i * 1000,
       );
     }
+    db.exec("COMMIT");
 
     // Run 1 captures all 550 envelopes across checkpoints.
     const run1 = await collectRun({ openclawStateDir: stateDir, echoHmacKeyFile: keyPath });

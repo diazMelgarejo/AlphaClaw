@@ -997,6 +997,12 @@ describe("server/gmail-watch service", () => {
     });
 
     it("stops the watch and disables the account", async () => {
+      // No process has the recorded number, whatever runs on this machine.
+      const kill = process.kill.bind(process);
+      const killSpy = vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
+        if (pid === 4242) throw Object.assign(new Error("kill ESRCH"), { code: "ESRCH" });
+        return kill(pid, signal);
+      });
       const env = createEnv({
         state: singleAccountState({
           gmailWatch: { enabled: true, port: 18801, pid: 4242 },
@@ -1004,6 +1010,8 @@ describe("server/gmail-watch service", () => {
       });
       const result = await env.service.stopWatch({ accountId: "acct-1" });
       expect(result.ok).toBe(true);
+      expect(killSpy).toHaveBeenCalledWith(4242, 0);
+      killSpy.mockRestore();
       expect(result.watch).toMatchObject({ enabled: false, pid: null, port: null });
       expect(env.gogCmd).toHaveBeenCalledWith(
         '--client "work" gmail watch stop --account "ops@corp.com" --force',

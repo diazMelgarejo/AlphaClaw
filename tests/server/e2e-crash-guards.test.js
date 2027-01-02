@@ -1,3 +1,4 @@
+const { itOnUnix } = require("../helpers/platforms");
 const { spawn } = require("child_process");
 const fs = require("fs");
 const http = require("http");
@@ -262,7 +263,7 @@ describe("server lifecycle crash guards (real child process)", () => {
     expect(record.stdout).not.toContain("kill-gateway-now");
   });
 
-  it("exits 0 through the full drain on a real SIGTERM", async () => {
+  itOnUnix("Windows cannot deliver SIGTERM to a child")("exits 0 through the full drain on a real SIGTERM", async () => {
     const record = startChild("sigterm");
     await waitForPort(record);
     await waitForStdout(

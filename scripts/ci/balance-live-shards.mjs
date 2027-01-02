@@ -15,9 +15,9 @@
 // cannot cover; every live leg runs it before its tests.
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-const kRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..", "..");
+const kRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const kLiveDir = path.join(kRoot, "tests", "live");
 const kUnmeasuredSeconds = 120;
 export const kBudgetFactor = 2.5;

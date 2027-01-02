@@ -3,6 +3,7 @@ const os = require("os");
 const path = require("path");
 const { DatabaseSync } = require("node:sqlite");
 const { createCronService } = require("../../lib/server/cron-service");
+const { closeCronStoreDb: closeStateDb } = require("../../lib/server/cron-store");
 
 const createOpenclawDirWithCronJobs = (jobs = []) => {
   const openclawDir = fs.mkdtempSync(path.join(os.tmpdir(), "alphaclaw-cron-"));
@@ -145,6 +146,12 @@ const addSqliteCronStore = (openclawDir, jobs = []) => {
   return databasePath;
 };
 
+// Windows cannot delete the database while the store still holds it open.
+const removeStateDir = (dir) => {
+  closeStateDb();
+  fs.rmSync(dir, { recursive: true, force: true });
+};
+
 describe("server/cron-service", () => {
   it("lists jobs from OpenClaw SQLite instead of stale legacy JSON", () => {
     const openclawDir = createOpenclawDirWithCronJobs([
@@ -195,7 +202,7 @@ describe("server/cron-service", () => {
         ],
       });
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 
@@ -216,7 +223,7 @@ describe("server/cron-service", () => {
         jobs: [],
       });
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 
@@ -311,7 +318,7 @@ describe("server/cron-service", () => {
       );
       expect(routingResult.raw).toBe("updated routing");
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 
@@ -349,7 +356,7 @@ describe("server/cron-service", () => {
       );
       expect(result.raw).toBe("updated prompt");
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 });
@@ -376,7 +383,7 @@ describe("server/cron-service listJobs + getStatus", () => {
         expect(status.nextWakeAtMs).toBeNull();
         expect(status.enabled).toBe(true);
       } finally {
-        fs.rmSync(openclawDir, { recursive: true, force: true });
+        removeStateDir(openclawDir);
       }
     }
   });
@@ -416,7 +423,7 @@ describe("server/cron-service listJobs + getStatus", () => {
         schedule: {},
       });
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 
@@ -444,7 +451,7 @@ describe("server/cron-service listJobs + getStatus", () => {
       const byNextRunDesc = service.listJobs({ sortBy: "nextRunAtMs", sortDir: "desc" });
       expect(byNextRunDesc.jobs.map((job) => job.id)).toEqual(["c", "b", "a"]);
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 
@@ -462,7 +469,7 @@ describe("server/cron-service listJobs + getStatus", () => {
       expect(status.enabledJobs).toBe(3);
       expect(status.nextWakeAtMs).toBe(1000);
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 });
@@ -496,7 +503,7 @@ describe("server/cron-service command execution", () => {
       });
       await expect(undefinedService.runJobNow("job-a")).rejects.toThrow("Command failed");
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 
@@ -526,7 +533,7 @@ describe("server/cron-service command execution", () => {
       expect(emptyResult.raw).toBe("");
       expect(emptyResult.parsed).toBeNull();
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 
@@ -543,7 +550,7 @@ describe("server/cron-service command execution", () => {
       expect(() => service.getJobUsage({ jobId: "" })).toThrow("Job id is required");
       expect(() => service.getJobRunTrends({ jobId: "a/b" })).toThrow("Invalid job id");
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 
@@ -570,7 +577,7 @@ describe("server/cron-service command execution", () => {
         expect.objectContaining({ quiet: true }),
       );
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 
@@ -591,7 +598,7 @@ describe("server/cron-service command execution", () => {
         service.updateJobPrompt({ jobId: "kindless", message: "hi" }),
       ).rejects.toThrow("unsupported cron payload kind: unknown");
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 
@@ -651,7 +658,7 @@ describe("server/cron-service command execution", () => {
         expect.objectContaining({ quiet: true }),
       );
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 });
@@ -667,7 +674,7 @@ describe("server/cron-service run history", () => {
       expect(runs.hasMore).toBe(false);
       expect(runs.nextOffset).toBeNull();
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 
@@ -730,7 +737,7 @@ describe("server/cron-service run history", () => {
       const byQueryMiss = service.getJobRuns({ jobId: "job-a", query: "nomatch" });
       expect(byQueryMiss.total).toBe(0);
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 
@@ -769,7 +776,7 @@ describe("server/cron-service run history", () => {
       expect(defaulted.limit).toBe(20);
       expect(defaulted.offset).toBe(0);
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 
@@ -836,7 +843,7 @@ describe("server/cron-service run history", () => {
       expect(byTs.get(7000).estimatedCost).toBeUndefined();
       expect(byTs.get(8000).estimatedCost).toBeGreaterThan(0);
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 });
@@ -869,7 +876,7 @@ describe("server/cron-service usage", () => {
         avgDurationMs: 150,
       });
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 
@@ -900,7 +907,7 @@ describe("server/cron-service usage", () => {
         avgDurationMs: 0,
       });
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 
@@ -935,7 +942,7 @@ describe("server/cron-service usage", () => {
       const defaulted = service.getBulkJobUsage();
       expect(defaulted.sinceMs).toBe(0);
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 
@@ -969,7 +976,7 @@ describe("server/cron-service usage", () => {
       const clamped = service.getBulkJobRuns({ limitPerJob: 100000 });
       expect(clamped.byJobId["job-a"].total).toBe(2);
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 });
@@ -1016,7 +1023,7 @@ describe("server/cron-service trends", () => {
       const withoutDuration = trends.points.find((point) => point.durationSamples === 0);
       expect(withoutDuration.avgDurationMs).toBe(0);
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 
@@ -1035,7 +1042,7 @@ describe("server/cron-service trends", () => {
       expect(trends.points).toHaveLength(24);
       expect(sumPoints(trends.points, "totalRuns")).toBe(1);
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 
@@ -1055,7 +1062,7 @@ describe("server/cron-service trends", () => {
       expect(fallback.range).toBe("7d");
       expect(fallback.points).toHaveLength(7);
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 
@@ -1083,7 +1090,7 @@ describe("server/cron-service trends", () => {
       expect(hourly.sinceMs).toBe(sinceMs);
       expect(sumPoints(hourly.points, "totalRuns")).toBe(1);
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 
@@ -1123,7 +1130,7 @@ describe("server/cron-service trends", () => {
       expect(sumPoints(trends.points, "totalCost")).toBeCloseTo(0.8);
       expect(sumPoints(trends.points, "costSamples")).toBe(2);
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 
@@ -1135,7 +1142,7 @@ describe("server/cron-service trends", () => {
       expect(trends.points).toHaveLength(7);
       expect(sumPoints(trends.points, "totalRuns")).toBe(0);
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 });
@@ -1190,7 +1197,7 @@ describe("server/cron-service trends client time zones", () => {
       expect(utcLast.startMs).toBe(Date.UTC(2026, 7, 30));
       expect(utcLast.totalRuns).toBe(1);
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 
@@ -1219,7 +1226,7 @@ describe("server/cron-service trends client time zones", () => {
       expect(nov1.endMs - nov1.startMs).toBe(25 * 60 * 60 * 1000);
       expect(nov1.totalRuns).toBe(2);
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 
@@ -1248,7 +1255,7 @@ describe("server/cron-service trends client time zones", () => {
         legacy.points.map((point) => point.endMs),
       );
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 
@@ -1271,7 +1278,7 @@ describe("server/cron-service trends client time zones", () => {
       expect(trends.points[0].startMs).toBe(Date.UTC(2026, 7, 28, 7));
       expect(trends.points[0].totalRuns).toBe(1);
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 
@@ -1295,7 +1302,7 @@ describe("server/cron-service trends client time zones", () => {
       );
       expect(sumPoints(zoned.points, "totalRuns")).toBe(1);
     } finally {
-      fs.rmSync(openclawDir, { recursive: true, force: true });
+      removeStateDir(openclawDir);
     }
   });
 });

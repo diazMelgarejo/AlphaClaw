@@ -6,6 +6,7 @@ const { buildNextStatus, recordGitSyncRun, readGitSyncStatus, resolveGitSyncStat
 
 const { kGitSyncCodes, describeGitSyncFailure } = require("../../lib/cli/git-sync-codes");
 const { createGitSyncHealth } = require("../../lib/server/git-sync-health");
+const { expectMode } = require("../helpers/platforms");
 
 // Issue #140: a refused git-sync used to log one line and nothing else.
 describe("git-sync status file", () => {
@@ -466,7 +467,7 @@ describe("git-sync health notifications", () => {
     record({ code: "ok" });
     const statusPath = resolveGitSyncStatusPath(openclawDir);
     expect(statusPath).toBe(path.join(openclawDir, ".alphaclaw", "git-sync-status.json"));
-    expect(fs.statSync(statusPath).mode & 0o777).toBe(0o600);
+    expectMode(statusPath, 0o600);
     expect(readGitSyncStatus({ statusPath })).toMatchObject({ code: "ok", version: 1 });
   });
 });

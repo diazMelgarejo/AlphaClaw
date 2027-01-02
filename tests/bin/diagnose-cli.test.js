@@ -15,6 +15,7 @@ const {
   kDiagnoseSectionNames,
 } = require("../../lib/server/diagnose/collect");
 const { kDiagnoseSectionTitles } = require("../../lib/server/diagnose/render");
+const { itOnUnix } = require("../helpers/platforms");
 
 const binPath = path.resolve(__dirname, "../../bin/alphaclaw.js");
 
@@ -250,7 +251,7 @@ describe("bin/alphaclaw diagnose", () => {
     expect(listTree(tmpHome)).toEqual([]);
   });
 
-  it("does not block before collection when its redaction source is a FIFO", () => {
+  itOnUnix("Windows has no FIFO files")("does not block before collection when its redaction source is a FIFO", () => {
     const envPath = path.join(rootDir, ".env");
     expect(spawnSync("mkfifo", [envPath]).status).toBe(0);
     const result = runCli(["diagnose", "--json"], { timeout: 3000 });

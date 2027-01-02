@@ -14,7 +14,7 @@ const createMockFs = (files = {}) => posixFs({
     throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
   },
   existsSync: (p) => files[p] !== undefined,
-});
+}, { stripDrive: true });
 
 describe("secret-detector", () => {
   describe("isSensitiveKey", () => {

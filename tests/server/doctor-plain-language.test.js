@@ -1,3 +1,4 @@
+const { expectMode } = require("../helpers/platforms");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -52,7 +53,7 @@ describe("doctor-transcript", () => {
     transcript.onOutput(`${"y".repeat(10_000)}\n`, "stdout");
     transcript.flush({ footer: "[finished]" });
     const file = path.join(managedDir, kDoctorTranscriptFileName);
-    expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+    expectMode(file, 0o600);
     const read = readDoctorTranscript({ managedDir });
     expect(read.text).not.toContain("s3cr3t-value-123");
     expect(read.text.length).toBeLessThanOrEqual(8192 + 300);

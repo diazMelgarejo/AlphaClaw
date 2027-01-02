@@ -1,4 +1,5 @@
 const fs = require("fs");
+const { itOnUnix } = require("../helpers/platforms");
 const os = require("os");
 const childProcess = require("child_process");
 
@@ -346,7 +347,7 @@ describe("server/system-resources", () => {
     }
   });
 
-  it("uses the authoritative root snapshot for the legacy RSS alias when identities are supplied", () => {
+  itOnUnix("needs /proc")("uses the authoritative root snapshot for the legacy RSS alias when identities are supplied", () => {
     const resources = getSystemResources({
       gatewayRootPid: process.pid,
       gatewayPid: process.pid,

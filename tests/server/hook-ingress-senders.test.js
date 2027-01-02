@@ -16,6 +16,7 @@ const { registerWebhookRoutes } = require("../../lib/server/routes/webhooks");
 const { verifySignedDelivery } = require("../../lib/server/hook-ingress/signatures");
 const { kMaxSigningKeys } = require("../../lib/server/hook-ingress/senders");
 const webhooksDb = require("../../lib/server/db/webhooks");
+const { expectMode } = require("../helpers/platforms");
 
 // GST-2134 PR 2: per-sender verification, replay suppression, the 24 h
 // shared-token overlap and fail-closed policy and secrets.
@@ -849,7 +850,7 @@ describe("oauth alias, hook lifecycle and migration", () => {
     const status = h.hookIngress.setIngress("meetings", { preset: "circleback", secret });
     expect(JSON.stringify(status)).not.toContain(secret);
     expect(status).toMatchObject({ preset: "circleback", hasSecret: true, state: "waiting", signedUrl: "https://box.example/hooks/meetings" });
-    expect(fs.statSync(hookIngressSecretsPath(h.rootDir)).mode & 0o777).toBe(0o600);
+    expectMode(hookIngressSecretsPath(h.rootDir), 0o600);
     expect(() => h.hookIngress.setIngress("meetings", { preset: "circleback", secret: "" })).toThrow(/not valid/);
     expect(() => h.hookIngress.setIngress("nope", { preset: "token" })).toThrow(/not found/);
     await h.close();
@@ -874,7 +875,7 @@ describe("backup", () => {
     expect(result.ok).toBe(true);
     expect(path.basename(result.path)).toBe("2026-11-10T12-00-01.000Z-hook-ingress-backup");
     expect(JSON.parse(fs.readFileSync(path.join(result.path, "manifest.json"), "utf8")).marker).toBe(kHookIngressBackupMarker);
-    expect(fs.statSync(path.join(result.path, "secrets.json")).mode & 0o777).toBe(0o600);
+    expectMode(path.join(result.path, "secrets.json"), 0o600);
     const now = h.clock.now;
     await h.close();
     webhooksDb.closeWebhooksDb();

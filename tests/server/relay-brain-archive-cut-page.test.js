@@ -3,6 +3,7 @@ const os = require("os");
 const path = require("path");
 const { createRelayBrainArchive } = require("../../lib/server/relay/brain-archive");
 const { comparePage, renderPage } = require("../../lib/server/relay/brain-archive/render");
+const { kIsWindows } = require("../helpers/platforms");
 
 const kT0 = Date.parse("2026-12-01T00:00:00Z");
 const kSlug = "relay/capy-x/capy-y/c1";
@@ -338,7 +339,8 @@ describe("relay brain archive: a page gbrain got cut short when AlphaClaw exited
         }
       }
       setup();
-    });
+    // Every run makes a new archive database, which is slow on Windows.
+    }, kIsWindows ? 120_000 : undefined);
   }
 
   it("an update cut short is repaired also when the page to send is again the one saved before it", async () => {
