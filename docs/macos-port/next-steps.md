@@ -37,7 +37,9 @@ hidden that way until the first run on a real Mac.
    The owner changes that in the branch rules. macOS machines are sometimes unavailable: then rerun
    only that job.
 4. **Shorten `tests/platform-only.json`.** Start with the tests that run only on Linux because they
-   read `/proc`, and give them the macOS source as well.
+   read `/proc`, and give them the macOS source as well. About 35 more could run on the macOS machine
+   if its job installed `flock`, `nginx`, `caddy` and `tmux` with Homebrew. That would also prove the
+   operator lock (`ALPHACLAW_BOX_LOCK_PATH`) on a Mac, which today needs `flock` from Homebrew.
 5. **Remove "report only" from the Windows job** once it is green, so that a new fault is seen.
 
 ## Before anyone adds Windows as a server

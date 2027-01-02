@@ -99,6 +99,23 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ${apt_opts[@]+"${apt_opts[@]}"} zsh
           zsh --version
 
+      # tests/server/origin-proxy-matrix-real-server.test.js puts the server
+      # behind a real nginx (on the runner image) and a real Caddy (not on it,
+      # and too old in Ubuntu's own packages). Without it those cases ran on
+      # no system at all.
+      - name: Install Caddy
+        env:
+          CADDY_VERSION: 2.11.2
+          CADDY_SHA256: 94391dfefe1f278ac8f387ab86162f0e88d87ff97df367f360e51e3cda3df56f
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 5 --retry-all-errors -o caddy.tgz "https://github.com/caddyserver/caddy/releases/download/v${CADDY_VERSION}/caddy_${CADDY_VERSION}_linux_amd64.tar.gz"
+          echo "${CADDY_SHA256}  caddy.tgz" | sha256sum -c -
+          tar -xzf caddy.tgz caddy
+          sudo install -m 755 caddy /usr/local/bin/caddy
+          caddy version
+
       # The JSON report is this run's test inventory (tests/setup-inventory.js
       # adds assertion and retry counts). On pushes to main, collect v8
       # coverage in the same Node 24 pass (scripts/ci/coverage-diff.mjs

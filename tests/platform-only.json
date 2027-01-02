@@ -1,1 +1,24 @@
-{}
+{
+  "tests/bin/alphaclaw.test.js": {"linux": 6, "none": 1, "why": "five cases read a process's start time or threads in /proc, and one reads the cron file that only Linux has; the case that refuses to start on Windows runs on Windows"},
+  "tests/bin/git-sync-cli.test.js": {"linux": 1, "why": "needs the flock program (util-linux), which macOS does not have"},
+  "tests/server/agentrun-reporter/reporter.test.js": {"linux": 1, "why": "reads a process's start time in /proc"},
+  "tests/server/box-lock-wiring.test.js": {"linux": 8, "why": "needs the flock program (util-linux), which macOS does not have"},
+  "tests/server/box-lock.test.js": {"linux": 9, "why": "needs the flock program (util-linux), which macOS does not have"},
+  "tests/server/container-thread-preload.test.js": {"linux": 2, "why": "prepares the Linux container test, where threads have process numbers"},
+  "tests/server/e2e-memory-leak.test.js": {"linux": 2, "why": "measures a real process through /proc; macos-real-tools.test.js measures one on macOS"},
+  "tests/server/env-stale-processes.test.js": {"linux": 12, "why": "reads the environment of other processes in /proc; macOS does not show it"},
+  "tests/server/gateway.test.js": {"linux": 1, "why": "starts a program through /proc/<pid>/fd"},
+  "tests/server/git-sync-real-git.test.js": {"linux": 3, "why": "needs the flock program (util-linux), which macOS does not have"},
+  "tests/server/lsof-shim.test.js": {"linux": 15, "why": "the replacement for lsof reads /proc; macOS has the real lsof"},
+  "tests/server/macos-real-tools.test.js": {"macos": 9, "why": "uses the lsof, ps and vm_stat of macOS"},
+  "tests/server/openclaw-capture-preflight.test.js": {"linux": 3, "why": "OpenClaw takes these snapshots only on Linux"},
+  "tests/server/openclaw-lock-contention.test.js": {"linux": 2, "why": "reads the live /proc"},
+  "tests/server/openclaw-snapshot-enable.test.js": {"linux": 7, "why": "OpenClaw takes these snapshots only on Linux"},
+  "tests/server/origin-proxy-matrix-real-server.test.js": {"linux": 8, "why": "needs nginx and Caddy, which the Linux job has and the macOS machine has not"},
+  "tests/server/relay-guard-inert-notes.test.js": {"linux": 2, "why": "protects /proc/<pid>/environ"},
+  "tests/server/routes-env.test.js": {"linux": 3, "why": "needs the flock program (util-linux), which macOS does not have"},
+  "tests/server/routes-system.test.js": {"linux": 1, "why": "needs the flock program (util-linux), which macOS does not have"},
+  "tests/server/server-pidfile.test.js": {"linux": 4, "why": "reads a process's start time and threads in /proc"},
+  "tests/server/sidecars-service.test.js": {"linux": 1, "why": "needs tmux, which the macOS machine does not have"},
+  "tests/server/watchdog-memory.test.js": {"linux": 1, "why": "needs the flock program (util-linux), which macOS does not have"}
+}
